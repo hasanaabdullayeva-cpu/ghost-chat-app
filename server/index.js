@@ -62,6 +62,67 @@ function sanitizeProfile(raw) {
 }
 
 io.on("connection", (socket) => {
+
+    // Suhbatdosh ID sini roomId yoki to'g'ridan-to'g'ri targetSocketId orqali aniqlash
+  function findPartnerSocketId(currentSocket, { roomId, targetSocketId }) {
+    if (targetSocketId && io.sockets.sockets.get(targetSocketId) && targetSocketId !== currentSocket.id) {
+      return targetSocketId;
+    }
+
+    if (roomId) {
+      const socketIds = io.sockets.adapter.rooms.get(roomId);
+      if (socketIds) {
+        for (const id of socketIds) {
+          if (id !== currentSocket.id) return id;
+        }
+      }
+    }
+
+    // Agar foydalanuvchi o'zi qo'shilgan roomId bo'lsa, o'shandan qidirish
+    for (const r of currentSocket.rooms) {
+      if (r === currentSocket.id) continue;
+      const socketIds = io.sockets.adapter.rooms.get(r);
+      if (socketIds) {
+        for (const id of socketIds) {
+          if (id !== currentSocket.id) return id;
+        }
+      }
+    }
+
+    return null;
+  }
+
+  // 1) Do'stlashish so'rovini yuborish
+  socket.on("friend:request", (payload = {}) => {
+    const partnerId = findPartnerSocketId(socket, payload);
+    if (!partnerId) return;
+
+    io.to(partnerId).emit("friend:incoming", {
+      roomId: payload.roomId || null,
+      fromId: socket.id
+    });
+  });
+
+  // 2) Do'stlashish so'roviga javob (Ha / Yo'q)
+  socket.on("friend:respond", (payload = {}) => {
+    const { accepted } = payload;
+    const partnerId = findPartnerSocketId(socket, payload);
+    if (!partnerId) return;
+
+    if (accepted) {
+      io.to(socket.id).emit("friend:result", {
+        accepted: true,
+        friend: { id: partnerId, addedAt: Date.now() }
+      });
+      io.to(partnerId).emit("friend:result", {
+        accepted: true,
+        friend: { id: socket.id, addedAt: Date.now() }
+      });
+    } else {
+      io.to(socket.id).emit("friend:result", { accepted: false });
+      io.to(partnerId).emit("friend:result", { accepted: false });
+    }
+  });
   console.log("Ulandi:", socket.id);
 
   socket.on("find_partner", (rawProfile) => {
