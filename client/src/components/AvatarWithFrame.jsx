@@ -43,7 +43,6 @@ export function AvatarWithFrame({
         filter: glowMap[frameId] ? `drop-shadow(${glowMap[frameId]})` : "none"
       }}
     >
-      {/* Zamonaviy SVG bezak ramka */}
       <svg
         width={size}
         height={size}
@@ -71,19 +70,13 @@ export function AvatarWithFrame({
 
         {frameId !== "fr_none" && (
           <>
-            {/* Yuqori o'tkir qanot/cho'qqi naqshi */}
-            <path
-              d="M22 10 L36 3 L50 13 L64 3 L78 10 L68 17 L50 10 L32 17 Z"
-              fill={`url(#${gradId})`}
-            />
-            {/* Yon burchak aksentlari */}
+            <path d="M22 10 L36 3 L50 13 L64 3 L78 10 L68 17 L50 10 L32 17 Z" fill={`url(#${gradId})`} />
             <path d="M5 32 L11 26 L11 40 L5 34 Z" fill={`url(#${gradId})`} />
             <path d="M95 32 L89 26 L89 40 L95 34 Z" fill={`url(#${gradId})`} />
           </>
         )}
       </svg>
 
-      {/* Avatar rasm yoki stiker */}
       <div
         style={{
           width: innerSize,
@@ -104,7 +97,6 @@ export function AvatarWithFrame({
         )}
       </div>
 
-      {/* Pastki chap burchakda S1 / PRO / VIP belgisi */}
       {frameObj.tag && (
         <div
           style={{

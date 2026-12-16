@@ -5,7 +5,7 @@ import cors from "cors";
 
 const app = express();
 app.use(cors());
-app.use(express.json({ limit: "2mb" }));
+app.use(express.json({ limit: "3mb" }));
 
 const server = http.createServer(app);
 const io = new Server(server, {
@@ -33,8 +33,11 @@ let publicFeed = [
     authorName: "Anonim",
     age: 19,
     gender: "male",
+    countryCode: "UZ",
+    countryName: "O'zbekiston",
+    countryFlag: "🇺🇿",
     statusTag: "💬 Suhbatga tayyor",
-    bio: "GHOST ROULETTE rasmiy tasmasi! Sport, kayfiyat va sovg'alar bilan bo'lishing.",
+    bio: "GHOST ROULETTE rasmiy tasmasi! Rasm joylang, like bosing, anonim gap yozing va profillarga kiring.",
     interests: ["⚽ Futbol", "🏀 Basketbol", "🛹 Skeyt"],
     gifts: [{ id: "gift_trophy", icon: "🏆", name: "Chempion Kubogi", count: 2 }],
     avatarId: "av_ghost",
@@ -74,6 +77,15 @@ function tryMatchUsers() {
       const sockB = io.sockets.sockets.get(candidate.socketId);
       if (!sockB) continue;
 
+      const modeA = userA.profile.countryMatchMode || "any";
+      const modeB = candidate.profile.countryMatchMode || "any";
+      const countryA = userA.profile.countryCode || "UZ";
+      const countryB = candidate.profile.countryCode || "UZ";
+
+      if ((modeA === "same" || modeB === "same") && countryA !== countryB) {
+        continue;
+      }
+
       const ageA = Number(userA.profile.age) || 18;
       const ageB = Number(candidate.profile.age) || 18;
       const ageDiff = Math.abs(ageA - ageB);
@@ -84,7 +96,8 @@ function tryMatchUsers() {
       }
 
       const shared = getSharedInterests(userA.profile.interests, candidate.profile.interests);
-      const score = shared.length * 10 - ageDiff * 2;
+      const sameCountryBonus = countryA === countryB ? 5 : 0;
+      const score = shared.length * 10 - ageDiff * 2 + sameCountryBonus;
       if (score > bestScore) {
         bestScore = score;
         bestIdx = i;
@@ -129,11 +142,40 @@ io.on("connection", (socket) => {
 
   socket.on("profile:update", (prof) => {
     if (!prof) return;
-    userProfiles.set(socket.id, {
+    const cleanProf = {
       ...prof,
       bio: sanitizeText(prof.bio || "", 140),
       id: socket.id
+    };
+    userProfiles.set(socket.id, cleanProf);
+
+    // Foydalanuvchining tasmadagi postlaridagi profil ma'lumotlarini ham yangilab turamiz
+    let updatedAny = false;
+    publicFeed = publicFeed.map((p) => {
+      if (p.authorSocketId === socket.id) {
+        updatedAny = true;
+        return {
+          ...p,
+          age: Number(cleanProf.age) || p.age,
+          gender: cleanProf.gender || p.gender,
+          countryCode: cleanProf.countryCode || p.countryCode,
+          countryName: cleanProf.countryName || p.countryName,
+          countryFlag: cleanProf.countryFlag || p.countryFlag,
+          statusTag: cleanProf.statusTag || p.statusTag,
+          bio: cleanProf.bio,
+          interests: Array.isArray(cleanProf.interests) ? cleanProf.interests.slice(0, 5) : p.interests,
+          gifts: Array.isArray(cleanProf.gifts) ? cleanProf.gifts : p.gifts,
+          avatarId: cleanProf.avatarId || p.avatarId,
+          frameId: cleanProf.frameId || p.frameId,
+          customAvatar: cleanProf.customAvatar ?? p.customAvatar
+        };
+      }
+      return p;
     });
+
+    if (updatedAny) {
+      io.emit("feed:init", publicFeed.filter((p) => (p.reports?.length || 0) < 3));
+    }
   });
 
   socket.on("find_partner", (profile) => {
@@ -208,6 +250,9 @@ io.on("connection", (socket) => {
       authorName: "Anonim",
       age: Number(prof.age) || 18,
       gender: prof.gender || "male",
+      countryCode: prof.countryCode || "UZ",
+      countryName: prof.countryName || "O'zbekiston",
+      countryFlag: prof.countryFlag || "🇺🇿",
       statusTag: prof.statusTag || "💬 Suhbatga tayyor",
       bio: sanitizeText(prof.bio || "", 140),
       interests: Array.isArray(prof.interests) ? prof.interests.slice(0, 5) : [],
@@ -314,6 +359,9 @@ io.on("connection", (socket) => {
         gift: giftPayload,
         gifts: updatedGifts
       });
+
+      publicFeed = publicFeed.map((p) => (p.authorSocketId === targetId ? { ...p, gifts: updatedGifts } : p));
+      io.emit("feed:init", publicFeed.filter((p) => (p.reports?.length || 0) < 3));
     }
 
     if (roomId && socketRoom.get(socket.id) === roomId) {
