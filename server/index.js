@@ -5,17 +5,16 @@ import cors from "cors";
 
 const app = express();
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: "2mb" }));
 
 const server = http.createServer(app);
 const io = new Server(server, {
   cors: { origin: "*", methods: ["GET", "POST"] }
 });
 
-// --- XAVFSIZLIK: SO'KINISH VA SPAM FILTRI ---
-const BAD_WORDS = ["haqorat1", "so'kinish", "qamash", "18+", "porno", "narkotik"]; // o'zing kengaytirishing mumkin
-function sanitizeText(text = "") {
-  let clean = String(text).slice(0, 500).trim();
+const BAD_WORDS = ["haqorat1", "so'kinish", "qamash", "18+", "porno", "narkotik"];
+function sanitizeText(text = "", maxLen = 300) {
+  let clean = String(text).slice(0, maxLen).trim();
   for (const w of BAD_WORDS) {
     const reg = new RegExp(w, "gi");
     clean = clean.replace(reg, "***");
@@ -23,25 +22,33 @@ function sanitizeText(text = "") {
   return clean;
 }
 
-// --- XOTIRA ---
-let waitingQueue = []; // { socketId, profile, joinedAt }
+let waitingQueue = [];
 const socketRoom = new Map();
 const userProfiles = new Map();
+
 let publicFeed = [
   {
     id: "welcome_post_1",
     authorSocketId: "system",
-    authorName: "Ghost Admin",
+    authorName: "Anonim",
     age: 19,
     gender: "male",
-    bio: "GHOST ROULETTE rasmiy tasmasi! Sport va qiziqishlaringiz bilan bo'lishing.",
+    statusTag: "💬 Suhbatga tayyor",
+    bio: "GHOST ROULETTE rasmiy tasmasi! Sport va kayfiyatingiz bilan bo'lishing.",
     interests: ["⚽ Futbol", "🏀 Basketbol", "🛹 Skeyt"],
     avatarId: "av_default",
     frameId: "fr_s1_gold",
     customAvatar: "",
-    text: "Kechki Toshkent 🌆 Bugun kim sport yoki suhbatga tayyor?",
+    text: "Kechki kayfiyat qalay? Kim qaysi sport yoki o'yinga qiziqadi — pastga anonim gap yozing!",
     image: "",
     likes: [],
+    comments: [
+      {
+        id: "c_1",
+        text: "Zo'r g'oya, kechki payt futbol va suhbatga tayyorman!",
+        createdAt: Date.now() - 120000
+      }
+    ],
     reports: [],
     createdAt: Date.now() - 300000
   }
@@ -58,9 +65,6 @@ function tryMatchUsers() {
     const sockA = io.sockets.sockets.get(userA.socketId);
     if (!sockA) continue;
 
-    // Eng yaxshi mos keladigan suhbatdoshni qidiramiz:
-    // 1. Yosh farqi (±2 yoki ±3 yosh)
-    // 2. Umumiy qiziqishlar soni
     let bestIdx = -1;
     let bestScore = -999;
 
@@ -72,9 +76,8 @@ function tryMatchUsers() {
       const ageA = Number(userA.profile.age) || 18;
       const ageB = Number(candidate.profile.age) || 18;
       const ageDiff = Math.abs(ageA - ageB);
-
-      // Agar foydalanuvchi "Yaqin yoshdagilar"ni yoqqan bo'lsa, farq 3 yoshdan oshmasin (agar navbatda uzoq kutmagan bo'lsa)
       const waitedSec = (Date.now() - userA.joinedAt) / 1000;
+
       if (userA.profile.nearAgeOnly && ageDiff > 3 && waitedSec < 8) {
         continue;
       }
@@ -88,7 +91,6 @@ function tryMatchUsers() {
     }
 
     if (bestIdx === -1) {
-      // Hozircha mos yosh topilmadi, navbat boshiga qaytaramiz
       waitingQueue.unshift(userA);
       break;
     }
@@ -122,14 +124,13 @@ function tryMatchUsers() {
 }
 
 io.on("connection", (socket) => {
-  // Ulanganda joriy tasma (feed) ni yuboramiz
   socket.emit("feed:init", publicFeed.filter((p) => (p.reports?.length || 0) < 3));
 
   socket.on("profile:update", (prof) => {
     if (!prof) return;
     userProfiles.set(socket.id, {
       ...prof,
-      bio: sanitizeText(prof.bio || "").slice(0, 140),
+      bio: sanitizeText(prof.bio || "", 140),
       id: socket.id
     });
   });
@@ -145,7 +146,7 @@ io.on("connection", (socket) => {
 
     const cleanProfile = {
       ...profile,
-      bio: sanitizeText(profile?.bio || "").slice(0, 140),
+      bio: sanitizeText(profile?.bio || "", 140),
       id: socket.id
     };
     userProfiles.set(socket.id, cleanProfile);
@@ -168,7 +169,7 @@ io.on("connection", (socket) => {
 
   socket.on("send_message", ({ roomId, text }) => {
     if (!roomId || socketRoom.get(socket.id) !== roomId) return;
-    const clean = sanitizeText(text);
+    const clean = sanitizeText(text, 400);
     if (!clean) return;
     const msgId = `msg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     socket.to(roomId).emit("receive_message", { id: msgId, roomId, text: clean });
@@ -184,7 +185,6 @@ io.on("connection", (socket) => {
     socket.to(roomId).emit("receive_reaction", { roomId, msgId, emoji });
   });
 
-  // --- DO'STLASHISH ---
   socket.on("friend:request", ({ roomId }) => {
     if (!roomId || socketRoom.get(socket.id) !== roomId) return;
     socket.to(roomId).emit("friend:incoming", { roomId, fromId: socket.id });
@@ -195,9 +195,9 @@ io.on("connection", (socket) => {
     io.to(roomId).emit("friend:result", { accepted: Boolean(accepted) });
   });
 
-  // --- HAMMAGA KO'RINADIGAN POST VA RASM TASMASI ---
+  // --- TASMA: POST YARATISH ---
   socket.on("feed:create", (postData) => {
-    const cleanText = sanitizeText(postData?.text || "").slice(0, 240);
+    const cleanText = sanitizeText(postData?.text || "", 240);
     const hasImage = typeof postData?.image === "string" && postData.image.startsWith("data:image/");
     if (!cleanText && !hasImage) return;
 
@@ -208,7 +208,8 @@ io.on("connection", (socket) => {
       authorName: "Anonim",
       age: Number(prof.age) || 18,
       gender: prof.gender || "male",
-      bio: sanitizeText(prof.bio || "").slice(0, 140),
+      statusTag: prof.statusTag || "💬 Suhbatga tayyor",
+      bio: sanitizeText(prof.bio || "", 140),
       interests: Array.isArray(prof.interests) ? prof.interests.slice(0, 5) : [],
       avatarId: prof.avatarId || "av_default",
       frameId: prof.frameId || "fr_s1_gold",
@@ -216,14 +217,16 @@ io.on("connection", (socket) => {
       text: cleanText,
       image: hasImage ? postData.image : "",
       likes: [],
+      comments: [],
       reports: [],
       createdAt: Date.now()
     };
 
-    publicFeed = [newPost, ...publicFeed].slice(0, 60); // Oxirgi 60 ta post saqlanadi
+    publicFeed = [newPost, ...publicFeed].slice(0, 60);
     io.emit("feed:new", newPost);
   });
 
+  // --- TASMA: LIKE ---
   socket.on("feed:like", ({ postId }) => {
     const post = publicFeed.find((p) => p.id === postId);
     if (!post) return;
@@ -232,9 +235,26 @@ io.on("connection", (socket) => {
     } else {
       post.likes.push(socket.id);
     }
-    io.emit("feed:updated", { postId, likes: post.likes });
+    io.emit("feed:updated", { postId, likes: post.likes, comments: post.comments });
   });
 
+  // --- TASMA: ANONIM GAP / IZOH YUBORISH ---
+  socket.on("feed:comment", ({ postId, text }) => {
+    const post = publicFeed.find((p) => p.id === postId);
+    if (!post) return;
+    const cleanComment = sanitizeText(text || "", 180);
+    if (!cleanComment) return;
+
+    const newComment = {
+      id: `c_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+      text: cleanComment,
+      createdAt: Date.now()
+    };
+    post.comments = [...(post.comments || []), newComment].slice(-40);
+    io.emit("feed:updated", { postId, likes: post.likes, comments: post.comments });
+  });
+
+  // --- TASMA: SHIKOYAT ---
   socket.on("feed:report", ({ postId }) => {
     const post = publicFeed.find((p) => p.id === postId);
     if (!post) return;
@@ -246,7 +266,7 @@ io.on("connection", (socket) => {
     }
   });
 
-  // --- POST MUALLIFIGA TO'G'RIDAN-TO'G'RI YOZISH ---
+  // --- PROFILGA O'TIB TO'G'RIDAN-TO'G'RI YOZISH ---
   socket.on("feed:dm_start", ({ targetSocketId, senderProfile }) => {
     const targetSock = io.sockets.sockets.get(targetSocketId);
     if (!targetSock || targetSocketId === socket.id) {
@@ -254,7 +274,6 @@ io.on("connection", (socket) => {
       return;
     }
 
-    // Agar hozir biror chatda bo'lsa, chiqaramiz
     const oldRoom = socketRoom.get(socket.id);
     if (oldRoom) {
       socket.to(oldRoom).emit("partner_left");
