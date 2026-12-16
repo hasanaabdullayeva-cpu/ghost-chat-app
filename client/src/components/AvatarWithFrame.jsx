@@ -51,8 +51,9 @@ export function AvatarWithFrame({
   const st = THEME_STYLES[themeKey] || THEME_STYLES.classic;
 
   const gradId = `frame_grad_${frameId}_${size}`;
-  const pad = Math.round(size * 0.12);
+  const pad = Math.round(size * 0.14);
   const innerSize = size - pad * 2;
+  const hasImageFrame = Boolean(frameObj.image);
 
   return (
     <div
@@ -67,66 +68,12 @@ export function AvatarWithFrame({
         filter: st.glow !== "none" ? `drop-shadow(${st.glow})` : "none"
       }}
     >
-      <svg
-        width={size}
-        height={size}
-        viewBox="0 0 100 100"
-        style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 2 }}
-      >
-        <defs>
-          <linearGradient id={gradId} x1="0" y1="0" x2="100" y2="100" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor={st.colors[0]} />
-            <stop offset="50%" stopColor={st.colors[1]} />
-            <stop offset="100%" stopColor={st.colors[2]} />
-          </linearGradient>
-        </defs>
-
-        <rect
-          x="8"
-          y="8"
-          width="84"
-          height="84"
-          rx="22"
-          fill="none"
-          stroke={`url(#${gradId})`}
-          strokeWidth={themeKey === "classic" ? "3" : "5.5"}
-        />
-
-        {/* Olovli ramka alangalari */}
-        {themeKey === "fire" && (
-          <>
-            <path d="M24 10 L30 2 L36 10 L44 1 L50 10 L58 2 L64 10 L74 3 L72 12" fill={`url(#${gradId})`} />
-            <path d="M6 48 L0 42 L8 36" fill={`url(#${gradId})`} />
-            <path d="M94 48 L100 42 L92 36" fill={`url(#${gradId})`} />
-          </>
-        )}
-
-        {/* Muzli ramka kristallari */}
-        {themeKey === "ice" && (
-          <>
-            <polygon points="50,1 56,9 50,15 44,9" fill="#e0f2fe" />
-            <polygon points="16,6 24,10 18,16 11,12" fill="#7dd3fc" />
-            <polygon points="84,6 89,12 82,16 76,10" fill="#7dd3fc" />
-            <polygon points="2,50 9,44 13,50 9,56" fill="#bae6fd" />
-            <polygon points="98,50 91,44 87,50 91,56" fill="#bae6fd" />
-          </>
-        )}
-
-        {/* Tilla va VIP toj/bezaklari */}
-        {(themeKey === "gold" || themeKey === "cyber" || themeKey === "crimson") && (
-          <>
-            <path d="M24 10 L36 3 L50 13 L64 3 L76 10 L67 17 L50 10 L33 17 Z" fill={`url(#${gradId})`} />
-            <path d="M5 32 L11 26 L11 40 L5 34 Z" fill={`url(#${gradId})`} />
-            <path d="M95 32 L89 26 L89 40 L95 34 Z" fill={`url(#${gradId})`} />
-          </>
-        )}
-      </svg>
-
+      {/* Ichki avatar (rasm yoki ikonka) */}
       <div
         style={{
           width: innerSize,
           height: innerSize,
-          borderRadius: Math.round(innerSize * 0.26),
+          borderRadius: Math.round(innerSize * 0.24),
           overflow: "hidden",
           background: "#0f172a",
           display: "flex",
@@ -136,31 +83,106 @@ export function AvatarWithFrame({
         }}
       >
         {customAvatar ? (
-          <img src={customAvatar} alt="avatar" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+          <img
+            src={customAvatar}
+            alt="avatar"
+            style={{ width: "100%", height: "100%", objectFit: "cover" }}
+          />
         ) : (
           <span style={{ fontSize: Math.round(innerSize * 0.56) }}>{avatarObj.icon}</span>
         )}
       </div>
 
-      {frameObj.tag && (
-        <div
+      {/* Agar PNG ramka biriktirilgan bo'lsa rasmni ko'rsatamiz, aks holda SVG */}
+      {hasImageFrame ? (
+        <img
+          src={frameObj.image}
+          alt={frameObj.name}
           style={{
             position: "absolute",
-            bottom: -3,
-            left: -3,
-            background: st.badgeBg,
-            color: st.badgeColor,
-            fontWeight: 900,
-            fontSize: Math.max(9, Math.round(size * 0.15)),
-            padding: "2px 6px",
-            borderRadius: 6,
-            border: "1px solid rgba(255,255,255,0.6)",
-            zIndex: 3,
-            lineHeight: 1.1
+            inset: "-6%",
+            width: "112%",
+            height: "112%",
+            objectFit: "contain",
+            pointerEvents: "none",
+            zIndex: 2
           }}
-        >
-          {frameObj.tag}
-        </div>
+        />
+      ) : (
+        <>
+          <svg
+            width={size}
+            height={size}
+            viewBox="0 0 100 100"
+            style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 2 }}
+          >
+            <defs>
+              <linearGradient id={gradId} x1="0" y1="0" x2="100" y2="100" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stopColor={st.colors[0]} />
+                <stop offset="50%" stopColor={st.colors[1]} />
+                <stop offset="100%" stopColor={st.colors[2]} />
+              </linearGradient>
+            </defs>
+
+            <rect
+              x="8"
+              y="8"
+              width="84"
+              height="84"
+              rx="22"
+              fill="none"
+              stroke={`url(#${gradId})`}
+              strokeWidth={themeKey === "classic" ? "3" : "5.5"}
+            />
+
+            {themeKey === "fire" && (
+              <>
+                <path d="M24 10 L30 2 L36 10 L44 1 L50 10 L58 2 L64 10 L74 3 L72 12" fill={`url(#${gradId})`} />
+                <path d="M6 48 L0 42 L8 36" fill={`url(#${gradId})`} />
+                <path d="M94 48 L100 42 L92 36" fill={`url(#${gradId})`} />
+              </>
+            )}
+
+            {themeKey === "ice" && (
+              <>
+                <polygon points="50,1 56,9 50,15 44,9" fill="#e0f2fe" />
+                <polygon points="16,6 24,10 18,16 11,12" fill="#7dd3fc" />
+                <polygon points="84,6 89,12 82,16 76,10" fill="#7dd3fc" />
+                <polygon points="2,50 9,44 13,50 9,56" fill="#bae6fd" />
+                <polygon points="98,50 91,44 87,50 91,56" fill="#bae6fd" />
+              </>
+            )}
+
+            {(themeKey === "gold" || themeKey === "cyber" || themeKey === "crimson") && (
+              <>
+                <path d="M24 10 L36 3 L50 13 L64 3 L76 10 L67 17 L50 10 L33 17 Z" fill={`url(#${gradId})`} />
+                <path d="M5 32 L11 26 L11 40 L5 34 Z" fill={`url(#${gradId})`} />
+                <path d="M95 32 L89 26 L89 40 L95 34 Z" fill={`url(#${gradId})`} />
+              </>
+            )}
+          </svg>
+
+          {frameObj.tag && (
+            <div
+              style={{
+                position: "absolute",
+                bottom: -3,
+                left: -3,
+                background: st.badgeBg,
+                color: st.badgeColor,
+                fontWeight: 900,
+                fontSize: Math.max(9, Math.round(size * 0.15)),
+                padding: "2px 6px",
+                borderRadius: 6,
+                border: "1px solid rgba(255,255,255,0.6)",
+                zIndex: 3,
+                lineHeight: 1.1
+              }}
+            >
+              {frameObj.tag}
+            </div>
+          )}
+        </>
       )}
     </div>
   );
