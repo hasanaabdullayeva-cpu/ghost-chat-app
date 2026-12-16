@@ -34,9 +34,10 @@ let publicFeed = [
     age: 19,
     gender: "male",
     statusTag: "💬 Suhbatga tayyor",
-    bio: "GHOST ROULETTE rasmiy tasmasi! Sport va kayfiyatingiz bilan bo'lishing.",
+    bio: "GHOST ROULETTE rasmiy tasmasi! Sport, kayfiyat va sovg'alar bilan bo'lishing.",
     interests: ["⚽ Futbol", "🏀 Basketbol", "🛹 Skeyt"],
-    avatarId: "av_default",
+    gifts: [{ id: "gift_trophy", icon: "🏆", name: "Chempion Kubogi", count: 2 }],
+    avatarId: "av_ghost",
     frameId: "fr_s1_gold",
     customAvatar: "",
     text: "Kechki kayfiyat qalay? Kim qaysi sport yoki o'yinga qiziqadi — pastga anonim gap yozing!",
@@ -195,7 +196,6 @@ io.on("connection", (socket) => {
     io.to(roomId).emit("friend:result", { accepted: Boolean(accepted) });
   });
 
-  // --- TASMA: POST YARATISH ---
   socket.on("feed:create", (postData) => {
     const cleanText = sanitizeText(postData?.text || "", 240);
     const hasImage = typeof postData?.image === "string" && postData.image.startsWith("data:image/");
@@ -211,7 +211,8 @@ io.on("connection", (socket) => {
       statusTag: prof.statusTag || "💬 Suhbatga tayyor",
       bio: sanitizeText(prof.bio || "", 140),
       interests: Array.isArray(prof.interests) ? prof.interests.slice(0, 5) : [],
-      avatarId: prof.avatarId || "av_default",
+      gifts: Array.isArray(prof.gifts) ? prof.gifts : [],
+      avatarId: prof.avatarId || "av_ghost",
       frameId: prof.frameId || "fr_s1_gold",
       customAvatar: prof.customAvatar || "",
       text: cleanText,
@@ -226,7 +227,6 @@ io.on("connection", (socket) => {
     io.emit("feed:new", newPost);
   });
 
-  // --- TASMA: LIKE ---
   socket.on("feed:like", ({ postId }) => {
     const post = publicFeed.find((p) => p.id === postId);
     if (!post) return;
@@ -238,7 +238,6 @@ io.on("connection", (socket) => {
     io.emit("feed:updated", { postId, likes: post.likes, comments: post.comments });
   });
 
-  // --- TASMA: ANONIM GAP / IZOH YUBORISH ---
   socket.on("feed:comment", ({ postId, text }) => {
     const post = publicFeed.find((p) => p.id === postId);
     if (!post) return;
@@ -254,7 +253,6 @@ io.on("connection", (socket) => {
     io.emit("feed:updated", { postId, likes: post.likes, comments: post.comments });
   });
 
-  // --- TASMA: SHIKOYAT ---
   socket.on("feed:report", ({ postId }) => {
     const post = publicFeed.find((p) => p.id === postId);
     if (!post) return;
@@ -266,7 +264,6 @@ io.on("connection", (socket) => {
     }
   });
 
-  // --- PROFILGA O'TIB TO'G'RIDAN-TO'G'RI YOZISH ---
   socket.on("feed:dm_start", ({ targetSocketId, senderProfile }) => {
     const targetSock = io.sockets.sockets.get(targetSocketId);
     if (!targetSock || targetSocketId === socket.id) {
@@ -294,21 +291,6 @@ io.on("connection", (socket) => {
     targetSock.emit("partner_found", { roomId, partnerProfile: { ...pA, id: socket.id }, sharedInterests: shared });
   });
 
-  socket.on("disconnect", () => {
-    waitingQueue = waitingQueue.filter((u) => u.socketId !== socket.id);
-    const oldRoom = socketRoom.get(socket.id);
-    if (oldRoom) {
-      socket.to(oldRoom).emit("partner_left");
-      socketRoom.delete(socket.id);
-    }
-    userProfiles.delete(socket.id);
-  });
-});
-
-const PORT = process.env.PORT || 3001;
-server.listen(PORT, () => console.log(`Ghost Roulette server running on ${PORT}`));
-
-// --- SOVG'A YUBORISH (CHAT YOKI PROFIL ORQALI) ---
   socket.on("gift:send", ({ targetSocketId, roomId, gift }) => {
     if (!gift || !gift.id) return;
     const targetId = targetSocketId || null;
@@ -344,3 +326,17 @@ server.listen(PORT, () => console.log(`Ghost Roulette server running on ${PORT}`
 
     socket.emit("gift:sent_ok", { targetSocketId: targetId, gift: giftPayload });
   });
+
+  socket.on("disconnect", () => {
+    waitingQueue = waitingQueue.filter((u) => u.socketId !== socket.id);
+    const oldRoom = socketRoom.get(socket.id);
+    if (oldRoom) {
+      socket.to(oldRoom).emit("partner_left");
+      socketRoom.delete(socket.id);
+    }
+    userProfiles.delete(socket.id);
+  });
+});
+
+const PORT = process.env.PORT || 3001;
+server.listen(PORT, () => console.log(`Ghost Roulette server running on ${PORT}`));
