@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { io } from "socket.io-client";
-import { ICEBREAKERS, INTEREST_TAGS } from "./data/catalog";
+import { GIFTS_CATALOG, ICEBREAKERS, INTEREST_TAGS } from "./data/catalog";
 import { AvatarWithFrame } from "./components/AvatarWithFrame";
 
 const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || "http://localhost:3001";
 const socket = io(SOCKET_URL);
 
-const STORAGE_KEY = "ghost_roulette_state_v4";
+const STORAGE_KEY = "ghost_roulette_state_v5";
 const FRIENDS_KEY = "ghost_roulette_friends_v1";
 const BLOCKED_KEY = "ghost_roulette_blocked_v1";
 const RECENT_KEY = "ghost_roulette_recent_v1";
@@ -29,7 +29,9 @@ const DEFAULT_PROFILE = {
   interests: ["⚽ Futbol", "🏀 Basketbol", "🛹 Skeyt"],
   avatarId: "av_default",
   frameId: "fr_s1_gold",
-  customAvatar: ""
+  customAvatar: "",
+  stars: 150,
+  gifts: [] // Qabul qilingan sovg'alar shu yerda profilga saqlanadi
 };
 
 function compressImageToDataUrl(file, maxSize = 480) {
@@ -54,6 +56,19 @@ function compressImageToDataUrl(file, maxSize = 480) {
   });
 }
 
+function groupGiftsByCount(gifts = []) {
+  const map = new Map();
+  for (const g of gifts) {
+    const prev = map.get(g.id);
+    if (prev) {
+      prev.count += 1;
+    } else {
+      map.set(g.id, { ...g, count: 1 });
+    }
+  }
+  return Array.from(map.values());
+}
+
 const cardStyle = {
   background: "#131a2a",
   border: "1px solid #23304a",
@@ -63,7 +78,7 @@ const cardStyle = {
 
 export default function App() {
   const [lang, setLang] = useState(() => localStorage.getItem(LANG_KEY) || "uz");
-  const [screen, setScreen] = useState("home"); // 'home' | 'feed' | 'friends'
+  const [screen, setScreen] = useState("home"); // 'home' | 'feed' | 'friends' | 'shop'
   const [chatStatus, setChatStatus] = useState("idle"); // 'idle' | 'searching' | 'chatting'
   const [connected, setConnected] = useState(socket.connected);
 
@@ -106,6 +121,7 @@ export default function App() {
   const [openCommentsPostId, setOpenCommentsPostId] = useState(null);
   const [commentInputs, setCommentInputs] = useState({});
   const [selectedUserModal, setSelectedUserModal] = useState(null);
+  const [giftTargetModal, setGiftTargetModal] = useState(null); // { socketId, roomId, label }
   const [customTagInput, setCustomTagInput] = useState("");
 
   const [roomId, setRoomId] = useState(null);
@@ -163,6 +179,7 @@ export default function App() {
       statusTag: person.statusTag || "💬 Suhbatga tayyor",
       bio: person.bio || "",
       interests: person.interests || [],
+      gifts: person.gifts || [],
       avatarId: person.avatarId || "av_default",
       frameId: person.frameId || "fr_s1_gold",
       customAvatar: person.customAvatar || "",
@@ -256,6 +273,33 @@ export default function App() {
       }
     });
 
+    // Sovg'a kelganda profilga avtomatik saqlanadi
+    socket.on("gift:received", ({ gift, gifts }) => {
+      setProfile((prev) => ({
+        ...prev,
+        gifts: Array.isArray(gifts) ? gifts : [...(prev.gifts || []), gift]
+      }));
+      setNotice(`🎁 Sizga "${gift.icon} ${gift.name}" sovg'asi yuborildi va profilingizga saqlandi!`);
+    });
+
+    socket.on("gift:room_event", ({ roomId: r, fromSocketId, gift }) => {
+      if (r !== roomIdRef.current) return;
+      const isMe = fromSocketId === socket.id;
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `gift_msg_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+          from: isMe ? "me" : "partner",
+          text: isMe ? `🎁 Sovg'a yubordingiz: ${gift.icon} ${gift.name}` : `🎁 Sovg'a oldingiz: ${gift.icon} ${gift.name}`,
+          reactions: []
+        }
+      ]);
+    });
+
+    socket.on("gift:sent_ok", ({ gift }) => {
+      setNotice(`✅ "${gift.icon} ${gift.name}" sovg'asi muvaffaqiyatli yuborildi!`);
+    });
+
     socket.on("partner_left", () => {
       setRoomId(null);
       setPartner(null);
@@ -278,6 +322,9 @@ export default function App() {
       socket.off("receive_reaction");
       socket.off("friend:incoming");
       socket.off("friend:result");
+      socket.off("gift:received");
+      socket.off("gift:room_event");
+      socket.off("gift:sent_ok");
       socket.off("partner_left");
     };
   }, []);
@@ -285,6 +332,34 @@ export default function App() {
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, partnerTyping]);
+
+  const buyAndSendGift = (gift) => {
+    if ((profile.stars || 0) < gift.priceStars) {
+      setNotice(`⭐ Yetarli Stars yo'q (${gift.priceStars} ⭐ kerak).`);
+      return;
+    }
+
+    setProfile((prev) => ({
+      ...prev,
+      stars: (prev.stars || 0) - gift.priceStars
+    }));
+
+    if (giftTargetModal?.socketId) {
+      socket.emit("gift:send", {
+        targetSocketId: giftTargetModal.socketId,
+        roomId: giftTargetModal.roomId || roomIdRef.current,
+        gift
+      });
+      setGiftTargetModal(null);
+    } else {
+      // Magazindan o'z kolleksiyasiga/sinov uchun saqlash
+      setProfile((prev) => ({
+        ...prev,
+        gifts: [...(prev.gifts || []), { ...gift, sentAt: Date.now() }]
+      }));
+      setNotice(`🎁 "${gift.icon} ${gift.name}" sotib olindi va profilingizga qo'shildi!`);
+    }
+  };
 
   const toggleInterest = (label) => {
     setProfile((prev) => {
@@ -362,7 +437,11 @@ export default function App() {
     setNotice("Foydalanuvchi bloklandi.");
   };
 
+  const myGroupedGifts = groupGiftsByCount(profile.gifts || []);
+
+  // --- CHAT EKRANI ---
   if (chatStatus === "chatting" && partner) {
+    const partnerGifts = groupGiftsByCount(partner.gifts || []);
     return (
       <div style={{ minHeight: "100vh", background: "#0b0f17", color: "#f1f5f9", padding: 14, fontFamily: "sans-serif" }}>
         <div style={{ maxWidth: 460, margin: "0 auto" }}>
@@ -375,10 +454,25 @@ export default function App() {
                 </div>
                 {partner.statusTag && <div style={{ fontSize: 11, color: "#38bdf8", marginTop: 1 }}>{partner.statusTag}</div>}
                 {partner.bio && <div style={{ fontSize: 12, color: "#cbd5e1", marginTop: 2 }}>{partner.bio}</div>}
+                {partnerGifts.length > 0 && (
+                  <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginTop: 4 }}>
+                    {partnerGifts.map((g) => (
+                      <span key={g.id} style={{ fontSize: 11, background: "#1e293b", padding: "2px 6px", borderRadius: 6 }}>
+                        {g.icon} x{g.count}
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
 
             <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+              <button
+                onClick={() => setGiftTargetModal({ socketId: partner.id, roomId, label: `Anonim (${partner.age} yosh)` })}
+                style={{ background: "#b45309", color: "#fff", border: "none", padding: "6px 9px", borderRadius: 8, fontSize: 11, fontWeight: 700, cursor: "pointer" }}
+              >
+                🎁 Sovg'a
+              </button>
               <button
                 onClick={() => {
                   setFriendStatus("pending");
@@ -387,7 +481,7 @@ export default function App() {
                 disabled={friendStatus === "pending" || friendStatus === "accepted"}
                 style={{ background: "#1d4ed8", color: "#fff", border: "none", padding: "6px 9px", borderRadius: 8, fontSize: 11, fontWeight: 700, cursor: "pointer" }}
               >
-                {friendStatus === "accepted" ? "✓ Do'st" : friendStatus === "pending" ? "Kutilmoqda..." : "🤝 Do'stlashish"}
+                {friendStatus === "accepted" ? "✓ Do'st" : friendStatus === "pending" ? "Kutilmoqda..." : "🤝 Do'st"}
               </button>
               <div style={{ display: "flex", gap: 4 }}>
                 <button
@@ -441,7 +535,7 @@ export default function App() {
             </div>
           )}
 
-          <div style={{ ...cardStyle, height: 320, overflowY: "auto", marginTop: 10, display: "flex", flexDirection: "column", gap: 10 }}>
+          <div style={{ ...cardStyle, height: 310, overflowY: "auto", marginTop: 10, display: "flex", flexDirection: "column", gap: 10 }}>
             {messages.length === 0 && (
               <div style={{ textAlign: "center", color: "#64748b", marginTop: 25, fontSize: 13 }}>
                 <div style={{ marginBottom: 10 }}>Suhbat boshlandi! Tayyor savol bilan boshlang:</div>
@@ -521,6 +615,40 @@ export default function App() {
             </button>
           </div>
         </div>
+
+        {/* SOVG'A TANLASH MODALI */}
+        {giftTargetModal && (
+          <div
+            onClick={() => setGiftTargetModal(null)}
+            style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.75)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16, zIndex: 60 }}
+          >
+            <div onClick={(e) => e.stopPropagation()} style={{ ...cardStyle, width: "100%", maxWidth: 380, border: "1px solid #f59e0b" }}>
+              <div style={{ fontWeight: 800, fontSize: 15, marginBottom: 4 }}>🎁 Sovg'a yuborish: {giftTargetModal.label}</div>
+              <div style={{ fontSize: 12, color: "#fbbf24", marginBottom: 10 }}>Balansingiz: ⭐ {profile.stars || 0} Stars</div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                {GIFTS_CATALOG.map((g) => (
+                  <button
+                    key={g.id}
+                    onClick={() => buyAndSendGift(g)}
+                    style={{
+                      padding: 10,
+                      borderRadius: 10,
+                      border: "1px solid #334155",
+                      background: "#0e1422",
+                      color: "#fff",
+                      cursor: "pointer",
+                      textAlign: "left"
+                    }}
+                  >
+                    <div style={{ fontSize: 22 }}>{g.icon}</div>
+                    <div style={{ fontWeight: 700, fontSize: 13 }}>{g.name}</div>
+                    <div style={{ fontSize: 11, color: "#fbbf24" }}>⭐ {g.priceStars} Stars</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     );
   }
@@ -534,13 +662,16 @@ export default function App() {
         <div style={{ ...cardStyle, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <div style={{ fontWeight: 900, fontSize: 16 }}>👻 GHOST ROULETTE</div>
           <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <span style={{ fontSize: 12, color: "#fbbf24", fontWeight: 800, background: "#291d06", padding: "4px 8px", borderRadius: 8 }}>
+              ⭐ {profile.stars || 0}
+            </span>
             <div style={{ display: "flex", gap: 3 }}>
               {["uz", "en", "ru"].map((c) => (
                 <button
                   key={c}
                   onClick={() => setLang(c)}
                   style={{
-                    padding: "4px 7px",
+                    padding: "4px 6px",
                     borderRadius: 6,
                     border: lang === c ? "1px solid #38bdf8" : "1px solid #23304a",
                     background: lang === c ? "#0284c7" : "#0e1422",
@@ -561,23 +692,24 @@ export default function App() {
         </div>
 
         {/* NAVIGATION TABS */}
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 6, marginTop: 10 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr 1fr", gap: 5, marginTop: 10 }}>
           {[
-            { id: "home", label: "👤 Profil & Chat" },
+            { id: "home", label: "👤 Profil" },
             { id: "feed", label: `📸 Tasma (${visibleFeed.length})` },
-            { id: "friends", label: `🤝 Do'stlar (${friends.length})` }
+            { id: "friends", label: `🤝 Do'stlar (${friends.length})` },
+            { id: "shop", label: "🎁 Magazin" }
           ].map((tab) => (
             <button
               key={tab.id}
               onClick={() => setScreen(tab.id)}
               style={{
-                padding: "10px 6px",
+                padding: "9px 4px",
                 borderRadius: 10,
                 border: screen === tab.id ? "1px solid #3b82f6" : "1px solid #23304a",
                 background: screen === tab.id ? "#1d4ed8" : "#131a2a",
                 color: "#fff",
                 fontWeight: 700,
-                fontSize: 12,
+                fontSize: 11,
                 cursor: "pointer"
               }}
             >
@@ -592,7 +724,7 @@ export default function App() {
           </div>
         )}
 
-        {/* TAB 1: PROFIL + TEKIN STATUS + JINS/YOSH + SPORT STIKERLARI */}
+        {/* TAB 1: PROFIL + SOVG'ALAR VITRINASI + JINS/YOSH + SPORT STIKERLARI */}
         {screen === "home" && (
           <>
             <div style={{ ...cardStyle, marginTop: 12 }}>
@@ -616,7 +748,7 @@ export default function App() {
                   <textarea
                     value={profile.bio}
                     onChange={(e) => setProfile((p) => ({ ...p, bio: e.target.value.slice(0, 140) }))}
-                    placeholder="O'zingiz haqingizda yozing... (Bio: Masalan, sport va kechki suhbatlar)"
+                    placeholder="O'zingiz haqingizda yozing... (Bio)"
                     rows={2}
                     style={{
                       width: "100%",
@@ -632,6 +764,36 @@ export default function App() {
                     }}
                   />
                 </div>
+              </div>
+
+              {/* PROFILGA SAQLANGAN SOVG'ALAR */}
+              <div style={{ marginTop: 10, padding: 10, borderRadius: 10, background: "#0e1422", border: "1px solid #1e293b" }}>
+                <div style={{ fontSize: 11, color: "#fbbf24", fontWeight: 700, marginBottom: 6 }}>
+                  🎁 Profilimdagi sovg'alar ({profile.gifts?.length || 0})
+                </div>
+                {myGroupedGifts.length === 0 ? (
+                  <div style={{ fontSize: 11, color: "#64748b" }}>
+                    Hali sovg'a yo'q. Magazindan sovg'a oling yoki boshqalardan sovg'a qabul qiling!
+                  </div>
+                ) : (
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                    {myGroupedGifts.map((g) => (
+                      <span
+                        key={g.id}
+                        style={{
+                          padding: "5px 9px",
+                          borderRadius: 8,
+                          background: "#172036",
+                          border: "1px solid #334155",
+                          fontSize: 12,
+                          fontWeight: 700
+                        }}
+                      >
+                        {g.icon} {g.name} {g.count > 1 ? `x${g.count}` : ""}
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
 
               {/* TEKIN HOLAT / KAYFIYAT (STATUS) */}
@@ -758,11 +920,6 @@ export default function App() {
               </form>
             </div>
 
-            {/* XAVFSIZLIK ESLATMASI */}
-            <div style={{ ...cardStyle, marginTop: 12, background: "#0f172a", border: "1px solid #1e293b", fontSize: 11, color: "#94a3b8" }}>
-              🔒 <strong>Xavfsizlik:</strong> Haqorat va nomaqbul so'zlar avtomatik filtrlanadi. Bloklash va shikoyat ishlaydi. Barchasi <strong>100% tekin</strong>.
-            </div>
-
             {/* SUHBATDOSH TOPISH */}
             <div style={{ marginTop: 14 }}>
               {chatStatus === "searching" ? (
@@ -787,7 +944,7 @@ export default function App() {
           </>
         )}
 
-        {/* TAB 2: TASMA (RASM, LIKE, ANONIM GAP, PROFILGA O'TISH, YOZISH) */}
+        {/* TAB 2: TASMA */}
         {screen === "feed" && (
           <div style={{ marginTop: 12 }}>
             <form onSubmit={publishFeedPost} style={cardStyle}>
@@ -912,6 +1069,24 @@ export default function App() {
                         >
                           💬 Yozish
                         </button>
+
+                        {post.authorSocketId && post.authorSocketId !== "system" && post.authorSocketId !== socket.id && (
+                          <button
+                            onClick={() => setGiftTargetModal({ socketId: post.authorSocketId, roomId: null, label: `${post.authorName} (${post.age} yosh)` })}
+                            style={{
+                              padding: "6px 10px",
+                              borderRadius: 8,
+                              border: "1px solid #b45309",
+                              background: "#451a03",
+                              color: "#fde68a",
+                              fontWeight: 700,
+                              fontSize: 11,
+                              cursor: "pointer"
+                            }}
+                          >
+                            🎁
+                          </button>
+                        )}
                       </div>
 
                       <button
@@ -991,7 +1166,7 @@ export default function App() {
             </div>
 
             <div>
-              <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 8 }}>👀 Oxirgi ko'rilganlar (tekin)</div>
+              <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 8 }}>👀 Oxirgi ko'rilganlar</div>
               {recentSeen.length === 0 ? (
                 <div style={{ ...cardStyle, color: "#94a3b8", fontSize: 12 }}>
                   Tasmada yoki chatda ko'rgan odamlaringiz shu yerda ko'rinadi.
@@ -1021,7 +1196,62 @@ export default function App() {
           </div>
         )}
 
-        {/* FOYDALANUVCHI PROFILI MODALI */}
+        {/* TAB 4: MAGAZIN (SOVG'ALAR DO'KONI) */}
+        {screen === "shop" && (
+          <div style={{ marginTop: 12 }}>
+            <div style={{ ...cardStyle, border: "1px solid #f59e0b" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <div style={{ fontWeight: 800, fontSize: 15 }}>🎁 GHOST ROULETTE Magazini</div>
+                <span style={{ color: "#fbbf24", fontWeight: 800, fontSize: 13 }}>⭐ {profile.stars || 0} Stars</span>
+              </div>
+              <div style={{ fontSize: 12, color: "#94a3b8", marginTop: 4 }}>
+                Sovg'alarni sotib olib, chatda yoki profilga kirib boshqalarga yuboring. Qabul qilingan sovg'alar profilga saqlanadi!
+              </div>
+
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 12 }}>
+                {GIFTS_CATALOG.map((g) => (
+                  <div
+                    key={g.id}
+                    style={{
+                      padding: 12,
+                      borderRadius: 12,
+                      background: "#0e1422",
+                      border: "1px solid #23304a",
+                      display: "flex",
+                      flexDirection: "column",
+                      justifyContent: "space-between",
+                      gap: 8
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontSize: 28 }}>{g.icon}</div>
+                      <div style={{ fontWeight: 800, fontSize: 14, marginTop: 4 }}>{g.name}</div>
+                      <div style={{ fontSize: 12, color: "#fbbf24", fontWeight: 700 }}>⭐ {g.priceStars} Stars</div>
+                    </div>
+                    <button
+                      onClick={() => buyAndSendGift(g)}
+                      style={{
+                        width: "100%",
+                        padding: "8px",
+                        borderRadius: 8,
+                        border: "none",
+                        background: "#d97706",
+                        color: "#fff",
+                        fontWeight: 800,
+                        fontSize: 12,
+                        cursor: "pointer"
+                      }}
+                    >
+                      Sotib olish
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* FOYDALANUVCHI PROFILI MODALI (SOVG'ALAR VA YOZISH BILAN) */}
         {selectedUserModal && (
           <div
             onClick={() => setSelectedUserModal(null)}
@@ -1055,19 +1285,80 @@ export default function App() {
                 ))}
               </div>
 
-              <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
+              {/* PROFIL EGASINING SOVG'ALARI */}
+              <div style={{ marginTop: 10, padding: 8, borderRadius: 8, background: "#0e1422", border: "1px solid #1e293b" }}>
+                <div style={{ fontSize: 11, color: "#fbbf24", fontWeight: 700, marginBottom: 4 }}>🎁 Sovg'alari</div>
+                {groupGiftsByCount(selectedUserModal.gifts || []).length === 0 ? (
+                  <div style={{ fontSize: 11, color: "#64748b" }}>Hali sovg'alar yo'q</div>
+                ) : (
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                    {groupGiftsByCount(selectedUserModal.gifts || []).map((g) => (
+                      <span key={g.id} style={{ fontSize: 12, background: "#172036", padding: "3px 7px", borderRadius: 6 }}>
+                        {g.icon} x{g.count}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div style={{ display: "flex", gap: 6, marginTop: 14 }}>
                 <button
                   onClick={() => startDirectMessageToId(selectedUserModal.authorSocketId)}
-                  style={{ flex: 1, padding: 10, borderRadius: 9, border: "none", background: "#2563eb", color: "#fff", fontWeight: 800, fontSize: 13, cursor: "pointer" }}
+                  style={{ flex: 1, padding: 10, borderRadius: 9, border: "none", background: "#2563eb", color: "#fff", fontWeight: 800, fontSize: 12, cursor: "pointer" }}
                 >
-                  💬 Xabar yozish
+                  💬 Yozish
+                </button>
+                <button
+                  onClick={() => {
+                    const targetId = selectedUserModal.authorSocketId;
+                    const label = `${selectedUserModal.authorName} (${selectedUserModal.age} yosh)`;
+                    setSelectedUserModal(null);
+                    setGiftTargetModal({ socketId: targetId, roomId: null, label });
+                  }}
+                  style={{ padding: 10, borderRadius: 9, border: "none", background: "#d97706", color: "#fff", fontWeight: 800, fontSize: 12, cursor: "pointer" }}
+                >
+                  🎁 Sovg'a
                 </button>
                 <button
                   onClick={() => blockUser(selectedUserModal.authorSocketId)}
                   style={{ padding: 10, borderRadius: 9, border: "1px solid #7f1d1d", background: "#450a0a", color: "#fca5a5", fontSize: 12, cursor: "pointer" }}
                 >
-                  🚫 Bloklash
+                  🚫
                 </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* SOVG'A TANLASH MODALI (ASOSIY EKRAN / TASMA / PROFIL UCHUN) */}
+        {giftTargetModal && (
+          <div
+            onClick={() => setGiftTargetModal(null)}
+            style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.75)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16, zIndex: 60 }}
+          >
+            <div onClick={(e) => e.stopPropagation()} style={{ ...cardStyle, width: "100%", maxWidth: 380, border: "1px solid #f59e0b" }}>
+              <div style={{ fontWeight: 800, fontSize: 15, marginBottom: 4 }}>🎁 Sovg'a yuborish: {giftTargetModal.label}</div>
+              <div style={{ fontSize: 12, color: "#fbbf24", marginBottom: 10 }}>Balansingiz: ⭐ {profile.stars || 0} Stars</div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                {GIFTS_CATALOG.map((g) => (
+                  <button
+                    key={g.id}
+                    onClick={() => buyAndSendGift(g)}
+                    style={{
+                      padding: 10,
+                      borderRadius: 10,
+                      border: "1px solid #334155",
+                      background: "#0e1422",
+                      color: "#fff",
+                      cursor: "pointer",
+                      textAlign: "left"
+                    }}
+                  >
+                    <div style={{ fontSize: 22 }}>{g.icon}</div>
+                    <div style={{ fontWeight: 700, fontSize: 13 }}>{g.name}</div>
+                    <div style={{ fontSize: 11, color: "#fbbf24" }}>⭐ {g.priceStars} Stars</div>
+                  </button>
+                ))}
               </div>
             </div>
           </div>

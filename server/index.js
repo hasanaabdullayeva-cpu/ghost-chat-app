@@ -307,3 +307,40 @@ io.on("connection", (socket) => {
 
 const PORT = process.env.PORT || 3001;
 server.listen(PORT, () => console.log(`Ghost Roulette server running on ${PORT}`));
+
+// --- SOVG'A YUBORISH (CHAT YOKI PROFIL ORQALI) ---
+  socket.on("gift:send", ({ targetSocketId, roomId, gift }) => {
+    if (!gift || !gift.id) return;
+    const targetId = targetSocketId || null;
+    const recipientSock = targetId ? io.sockets.sockets.get(targetId) : null;
+
+    const giftPayload = {
+      id: gift.id,
+      icon: gift.icon || "🎁",
+      name: gift.name || "Sovg'a",
+      priceStars: Number(gift.priceStars) || 0,
+      fromSocketId: socket.id,
+      sentAt: Date.now()
+    };
+
+    if (recipientSock) {
+      const targetProf = userProfiles.get(targetId) || {};
+      const updatedGifts = [...(targetProf.gifts || []), giftPayload];
+      userProfiles.set(targetId, { ...targetProf, gifts: updatedGifts });
+
+      recipientSock.emit("gift:received", {
+        gift: giftPayload,
+        gifts: updatedGifts
+      });
+    }
+
+    if (roomId && socketRoom.get(socket.id) === roomId) {
+      io.to(roomId).emit("gift:room_event", {
+        roomId,
+        fromSocketId: socket.id,
+        gift: giftPayload
+      });
+    }
+
+    socket.emit("gift:sent_ok", { targetSocketId: targetId, gift: giftPayload });
+  });

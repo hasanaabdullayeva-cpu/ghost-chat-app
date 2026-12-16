@@ -1,3 +1,11 @@
+export const GIFTS_CATALOG = [
+  { id: "gift_rose", icon: "🌹", name: "Gul", priceStars: 15 },
+  { id: "gift_heart", icon: "❤️", name: "Yurakcha", priceStars: 20 },
+  { id: "gift_bear", icon: "🧸", name: "Ayiqcha", priceStars: 35 },
+  { id: "gift_ring", icon: "💍", name: "Uzuk", priceStars: 75 },
+  { id: "gift_crown", icon: "👑", name: "Toj", priceStars: 120 }
+];
+
 export const INTEREST_TAGS = [
   { id: "football", icon: "⚽", label: "Futbol" },
   { id: "basketball", icon: "🏀", label: "Basketbol" },
@@ -24,7 +32,7 @@ export const ICEBREAKERS = [
 
 export const FRAMES = [
   { id: "fr_none", name: "Oddiy", tag: "", priceStars: 0 },
-  { id: "fr_s1_gold", name: "S1 Legend Gold", tag: "S1", priceStars: 0 }, // Hozircha tekin sinash uchun!
+  { id: "fr_s1_gold", name: "S1 Legend Gold", tag: "S1", priceStars: 0 },
   { id: "fr_neon_cyan", name: "Cyber Ghost", tag: "PRO", priceStars: 50 },
   { id: "fr_crimson", name: "Blood Conqueror", tag: "VIP", priceStars: 120 }
 ];
