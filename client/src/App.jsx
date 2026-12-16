@@ -1378,48 +1378,71 @@ export default function App() {
 
               {shopTab === "frames" && (
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 12 }}>
-                  {FRAMES_CATALOG.map((fr) => {
-                    const isEquipped = profile.frameId === fr.id;
-                    const isOwned = profile.ownedIds?.includes(fr.id) || fr.priceStars === 0;
-                    return (
-                      <div
-                        key={fr.id}
-                        style={{
-                          padding: 12,
-                          borderRadius: 12,
-                          background: "#0e1422",
-                          border: isEquipped ? "1px solid #f59e0b" : "1px solid #23304a",
-                          display: "flex",
-                          flexDirection: "column",
-                          alignItems: "center",
-                          textAlign: "center",
-                          gap: 8
-                        }}
-                      >
-                        <AvatarWithFrame avatarId={profile.avatarId} frameId={fr.id} customAvatar={profile.customAvatar} size={64} />
-                        <div style={{ fontWeight: 800, fontSize: 12 }}>{fr.name}</div>
-                        <div style={{ fontSize: 11, color: fr.priceStars === 0 ? "#4ade80" : "#fbbf24", fontWeight: 700 }}>
-                          {fr.priceStars === 0 ? "Bepul" : `⭐ ${fr.priceStars} Stars`}
-                        </div>
-                        <button
-                          onClick={() => handleSelectOrBuyFrame(fr)}
-                          style={{
-                            width: "100%",
-                            padding: "7px",
-                            borderRadius: 8,
-                            border: "none",
-                            background: isEquipped ? "#16a34a" : isOwned ? "#2563eb" : "#d97706",
-                            color: "#fff",
-                            fontWeight: 800,
-                            fontSize: 11,
-                            cursor: "pointer"
-                          }}
-                        >
-                          {isEquipped ? "✓ Taqilgan" : isOwned ? "Taqish" : "Sotib olish"}
-                        </button>
-                      </div>
-                    );
-                  })}
+   {FRAMES_CATALOG.map((fr) => {
+  const isEquipped = profile.frameId === fr.id;
+  const isOwned = profile.ownedIds?.includes(fr.id) || fr.priceStars === 0;
+  return (
+    <div
+      key={fr.id}
+      style={{
+        padding: 12,
+        borderRadius: 12,
+        background: "#0e1422",
+        border: isEquipped ? "1px solid #f59e0b" : "1px solid #23304a",
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        textAlign: "center",
+        gap: 6
+      }}
+    >
+      <AvatarWithFrame
+        avatarId={profile.avatarId}
+        frameId={fr.id}
+        customAvatar={profile.customAvatar}
+        size={64}
+      />
+
+      <div style={{ fontWeight: 800, fontSize: 12 }}>{fr.name}</div>
+
+      {/* MANA SHU YERGA QO'SHILADI (1★ dan 6★ gacha yulduzlar) */}
+      <div style={{ fontSize: 12, color: "#fbbf24", letterSpacing: 1 }}>
+        {"★".repeat(fr.starsRank || 1)}
+        <span style={{ color: "#475569" }}>
+          {"★".repeat(Math.max(0, 6 - (fr.starsRank || 1)))}
+        </span>
+      </div>
+
+      <div
+        style={{
+          fontSize: 11,
+          color: fr.priceStars === 0 ? "#4ade80" : "#fbbf24",
+          fontWeight: 700
+        }}
+      >
+        {fr.priceStars === 0 ? "Bepul" : `⭐ ${fr.priceStars} Stars`}
+      </div>
+
+      <button
+        onClick={() => handleSelectOrBuyFrame(fr)}
+        style={{
+          width: "100%",
+          padding: "7px",
+          borderRadius: 8,
+          border: "none",
+          background: isEquipped ? "#16a34a" : isOwned ? "#2563eb" : "#d97706",
+          color: "#fff",
+          fontWeight: 800,
+          fontSize: 11,
+          cursor: "pointer"
+        }}
+      >
+        {isEquipped ? "✓ Taqilgan" : isOwned ? "Taqish" : "Sotib olish"}
+      </button>
+    </div>
+  );
+})}
+
                 </div>
               )}
 
