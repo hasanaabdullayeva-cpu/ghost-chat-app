@@ -5,8 +5,7 @@ import {
   FRAMES_CATALOG,
   GIFTS_CATALOG,
   ICEBREAKERS,
-  INTEREST_TAGS,
-  getAllCountries
+  INTEREST_TAGS
 } from "./data/catalog";
 import { AvatarWithFrame } from "./components/AvatarWithFrame";
 import { GhostLogo } from "./components/GhostLogo";
@@ -14,11 +13,10 @@ import { GhostLogo } from "./components/GhostLogo";
 const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || "http://localhost:3001";
 const socket = io(SOCKET_URL);
 
-const STORAGE_KEY = "ghost_roulette_master_v1";
+const STORAGE_KEY = "ghost_roulette_uz_v1";
 const FRIENDS_KEY = "ghost_roulette_friends_v1";
 const BLOCKED_KEY = "ghost_roulette_blocked_v1";
 const RECENT_KEY = "ghost_roulette_recent_v1";
-const LANG_KEY = "ghost_roulette_lang_v1";
 
 const STATUS_OPTIONS = [
   "💬 Suhbatga tayyor",
@@ -32,17 +30,13 @@ const DEFAULT_PROFILE = {
   age: 18,
   nearAgeOnly: true,
   gender: "male",
-  countryCode: "UZ",
-  countryName: "O'zbekiston",
-  countryFlag: "🇺🇿",
-  countryMatchMode: "any", // 'same' | 'any'
   statusTag: "💬 Suhbatga tayyor",
   bio: "",
   interests: ["⚽ Futbol", "🏀 Basketbol", "🛹 Skeyt"],
   avatarId: "av_ghost",
   frameId: "fr_s1_gold",
   customAvatar: "",
-  ownedIds: ["av_ghost", "av_ninja", "fr_none", "fr_s1_gold"],
+  ownedIds: ["av_ghost", "fr_none"],
   stars: 250,
   gifts: []
 };
@@ -82,6 +76,16 @@ function groupGiftsByCount(gifts = []) {
   return Array.from(map.values());
 }
 
+function renderStars(rank = 1) {
+  const safeRank = Math.min(6, Math.max(1, Number(rank) || 1));
+  return (
+    <div style={{ fontSize: 12, color: "#fbbf24", letterSpacing: 1 }}>
+      {"★".repeat(safeRank)}
+      <span style={{ color: "#475569" }}>{"★".repeat(6 - safeRank)}</span>
+    </div>
+  );
+}
+
 const cardStyle = {
   background: "#131a2a",
   border: "1px solid #23304a",
@@ -90,7 +94,6 @@ const cardStyle = {
 };
 
 export default function App() {
-  const [lang, setLang] = useState(() => localStorage.getItem(LANG_KEY) || "uz");
   const [screen, setScreen] = useState("home"); // 'home' | 'feed' | 'friends' | 'shop'
   const [shopTab, setShopTab] = useState("frames"); // 'frames' | 'gifts' | 'avatars'
   const [chatStatus, setChatStatus] = useState("idle"); // 'idle' | 'searching' | 'chatting'
@@ -154,8 +157,6 @@ export default function App() {
   const fileInputRef = useRef(null);
   const postFileRef = useRef(null);
 
-  const countries = getAllCountries(lang);
-
   useEffect(() => {
     roomIdRef.current = roomId;
   }, [roomId]);
@@ -181,10 +182,6 @@ export default function App() {
     localStorage.setItem(RECENT_KEY, JSON.stringify(recentSeen));
   }, [recentSeen]);
 
-  useEffect(() => {
-    localStorage.setItem(LANG_KEY, lang);
-  }, [lang]);
-
   const recordRecentPerson = (person) => {
     const targetId = person?.authorSocketId || person?.id;
     if (!targetId || targetId === "system" || targetId === socket.id) return;
@@ -192,9 +189,6 @@ export default function App() {
       id: targetId,
       age: person.age || 18,
       gender: person.gender || "male",
-      countryCode: person.countryCode || "UZ",
-      countryName: person.countryName || "O'zbekiston",
-      countryFlag: person.countryFlag || "🇺🇿",
       statusTag: person.statusTag || "💬 Suhbatga tayyor",
       bio: person.bio || "",
       interests: person.interests || [],
@@ -237,12 +231,12 @@ export default function App() {
     });
 
     socket.on("dm:unavailable", () => {
-      setNotice("Foydalanuvchi hozir offline, lekin postiga like yoki anonim gap yuborishingiz mumkin.");
+      setNotice("Foydalanuvchi hozir offline, lekin postiga like yoki sharh yozishingiz mumkin.");
     });
 
     socket.on("waiting", () => {
       setChatStatus("searching");
-      setNotice("Tanlangan davlat, yosh va qiziqishlaringiz bo'yicha suhbatdosh qidirilmoqda...");
+      setNotice("Suhbatdosh qidirilmoqda...");
     });
 
     socket.on("partner_found", (data) => {
@@ -319,7 +313,7 @@ export default function App() {
     });
 
     socket.on("gift:sent_ok", ({ gift }) => {
-      setNotice(`✅ "${gift.icon} ${gift.name}" sovg'asi muvaffaqiyatli yuborildi!`);
+      setNotice(`✅ "${gift.icon} ${gift.name}" sovg'asi yuborildi!`);
     });
 
     socket.on("partner_left", () => {
@@ -467,7 +461,7 @@ export default function App() {
     socket.emit("feed:create", { text: newPostText, image: newPostImage, profile });
     setNewPostText("");
     setNewPostImage("");
-    setNotice("Postingiz ilovadagi barcha foydalanuvchilar tasmasi ga joylandi!");
+    setNotice("Postingiz barcha foydalanuvchilar tasmasiga joylandi!");
   };
 
   const sendAnonymousComment = (e, postId) => {
@@ -511,9 +505,7 @@ export default function App() {
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
               <AvatarWithFrame avatarId={partner.avatarId} frameId={partner.frameId} customAvatar={partner.customAvatar} size={62} />
               <div>
-                <div style={{ fontWeight: 800, fontSize: 15 }}>
-                  Anonim • {partner.age} yosh • {partner.countryFlag || "🌍"} {partner.countryName || ""}
-                </div>
+                <div style={{ fontWeight: 800, fontSize: 15 }}>Anonim • {partner.age} yosh</div>
                 {partner.statusTag && <div style={{ fontSize: 11, color: "#38bdf8", marginTop: 1 }}>{partner.statusTag}</div>}
                 {partner.bio && <div style={{ fontSize: 12, color: "#cbd5e1", marginTop: 2 }}>{partner.bio}</div>}
                 {partnerGifts.length > 0 && (
@@ -550,7 +542,7 @@ export default function App() {
                   onClick={() => socket.emit("find_partner", profile)}
                   style={{ flex: 1, background: "#1e293b", color: "#fff", border: "1px solid #334155", padding: "6px", borderRadius: 8, fontSize: 11, cursor: "pointer" }}
                 >
-                  Next
+                  Keyingisi
                 </button>
                 <button
                   onClick={() => {
@@ -699,7 +691,8 @@ export default function App() {
                   >
                     <div style={{ fontSize: 22 }}>{g.icon}</div>
                     <div style={{ fontWeight: 700, fontSize: 13 }}>{g.name}</div>
-                    <div style={{ fontSize: 11, color: "#fbbf24" }}>⭐ {g.priceStars} Stars</div>
+                    {renderStars(g.starsRank)}
+                    <div style={{ fontSize: 11, color: "#fbbf24", marginTop: 2 }}>⭐ {g.priceStars} Stars</div>
                   </button>
                 ))}
               </div>
@@ -718,32 +711,12 @@ export default function App() {
         {/* HEADER */}
         <div style={{ ...cardStyle, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
           <GhostLogo size={34} />
-          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <span style={{ fontSize: 12, color: "#fbbf24", fontWeight: 800, background: "#291d06", padding: "4px 8px", borderRadius: 8 }}>
               ⭐ {profile.stars || 0}
             </span>
-            <div style={{ display: "flex", gap: 2 }}>
-              {["uz", "en", "ru"].map((c) => (
-                <button
-                  key={c}
-                  onClick={() => setLang(c)}
-                  style={{
-                    padding: "4px 6px",
-                    borderRadius: 6,
-                    border: lang === c ? "1px solid #38bdf8" : "1px solid #23304a",
-                    background: lang === c ? "#0284c7" : "#0e1422",
-                    color: "#fff",
-                    fontSize: 10,
-                    fontWeight: 700,
-                    textTransform: "uppercase"
-                  }}
-                >
-                  {c}
-                </button>
-              ))}
-            </div>
-            <span style={{ fontSize: 10, color: connected ? "#4ade80" : "#f87171", fontWeight: 700 }}>
-              ● {connected ? "LIVE" : "OFF"}
+            <span style={{ fontSize: 11, color: connected ? "#4ade80" : "#f87171", fontWeight: 700 }}>
+              ● {connected ? "ONLINE" : "OFFLINE"}
             </span>
           </div>
         </div>
@@ -798,9 +771,7 @@ export default function App() {
                 </div>
 
                 <div style={{ flex: 1 }}>
-                  <div style={{ fontWeight: 800, fontSize: 15 }}>
-                    Anonim • {profile.age} yosh • {profile.countryFlag} {profile.countryName}
-                  </div>
+                  <div style={{ fontWeight: 800, fontSize: 15 }}>Anonim • {profile.age} yosh</div>
                   <div style={{ fontSize: 11, color: "#38bdf8", marginTop: 2 }}>{profile.statusTag}</div>
                   <textarea
                     value={profile.bio}
@@ -821,41 +792,6 @@ export default function App() {
                     }}
                   />
                 </div>
-              </div>
-
-              {/* DAVLAT TANLASH */}
-              <div style={{ marginTop: 10 }}>
-                <div style={{ fontSize: 11, color: "#94a3b8", marginBottom: 5 }}>Davlatingiz:</div>
-                <select
-                  value={profile.countryCode || "UZ"}
-                  onChange={(e) => {
-                    const found = countries.find((c) => c.code === e.target.value);
-                    if (found) {
-                      setProfile((p) => ({
-                        ...p,
-                        countryCode: found.code,
-                        countryName: found.name,
-                        countryFlag: found.flag
-                      }));
-                    }
-                  }}
-                  style={{
-                    width: "100%",
-                    padding: "9px 10px",
-                    borderRadius: 9,
-                    border: "1px solid #23304a",
-                    background: "#0e1422",
-                    color: "#f8fafc",
-                    fontSize: 12,
-                    fontWeight: 700
-                  }}
-                >
-                  {countries.map((c) => (
-                    <option key={c.code} value={c.code}>
-                      {c.flag} {c.name}
-                    </option>
-                  ))}
-                </select>
               </div>
 
               {/* PROFILGA SAQLANGAN SOVG'ALAR */}
@@ -927,7 +863,7 @@ export default function App() {
                     cursor: "pointer"
                   }}
                 >
-                  ♂ Yigit (Erkak)
+                  ♂ Yigit
                 </button>
                 <button
                   onClick={() => setProfile((p) => ({ ...p, gender: "female" }))}
@@ -942,7 +878,7 @@ export default function App() {
                     cursor: "pointer"
                   }}
                 >
-                  ♀ Qiz (Ayol)
+                  ♀ Qiz
                 </button>
               </div>
 
@@ -971,7 +907,7 @@ export default function App() {
               </div>
             </div>
 
-            {/* SPORT STIKERLARI */}
+            {/* QIZIQISHLAR */}
             <div style={{ ...cardStyle, marginTop: 12 }}>
               <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 8 }}>
                 Qiziqishlar & Sport turlari (maks. 5 ta)
@@ -1014,45 +950,8 @@ export default function App() {
               </form>
             </div>
 
-            {/* BOG'LANISHDAN OLDIN DAVLAT REJIMI TUGMALARI */}
+            {/* SUHBATDOSH TOPISH TUGMASI */}
             <div style={{ marginTop: 14 }}>
-              <div style={{ fontSize: 11, color: "#94a3b8", marginBottom: 6, fontWeight: 700 }}>
-                Kim bilan bog'lanaylik?
-              </div>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 10 }}>
-                <button
-                  onClick={() => setProfile((p) => ({ ...p, countryMatchMode: "same" }))}
-                  style={{
-                    padding: "10px 8px",
-                    borderRadius: 10,
-                    border: profile.countryMatchMode === "same" ? "1px solid #38bdf8" : "1px solid #23304a",
-                    background: profile.countryMatchMode === "same" ? "#0c4a6e" : "#131a2a",
-                    color: "#fff",
-                    fontWeight: 800,
-                    fontSize: 12,
-                    cursor: "pointer"
-                  }}
-                >
-                  {profile.countryFlag || "🇺🇿"} O'z davlatimdan
-                </button>
-
-                <button
-                  onClick={() => setProfile((p) => ({ ...p, countryMatchMode: "any" }))}
-                  style={{
-                    padding: "10px 8px",
-                    borderRadius: 10,
-                    border: profile.countryMatchMode === "any" ? "1px solid #22c55e" : "1px solid #23304a",
-                    background: profile.countryMatchMode === "any" ? "#14532d" : "#131a2a",
-                    color: "#fff",
-                    fontWeight: 800,
-                    fontSize: 12,
-                    cursor: "pointer"
-                  }}
-                >
-                  🌍 Istalgan davlatdan
-                </button>
-              </div>
-
               {chatStatus === "searching" ? (
                 <button
                   onClick={() => {
@@ -1068,18 +967,18 @@ export default function App() {
                   onClick={() => socket.emit("find_partner", profile)}
                   style={{ width: "100%", padding: 15, borderRadius: 12, border: "none", background: "linear-gradient(90deg, #2563eb, #06b6d4)", color: "#fff", fontWeight: 900, fontSize: 15, cursor: "pointer" }}
                 >
-                  🚀 SUHBATDOSH TOPISH ({profile.countryMatchMode === "same" ? profile.countryFlag : "🌍"} {profile.age} yosh)
+                  🚀 SUHBATDOSH TOPISH ({profile.age} yosh)
                 </button>
               )}
             </div>
           </>
         )}
 
-        {/* TAB 2: UMUMIY TASMA (HAMMA KO'RADI, LIKE, SHARH, PROFILGA KIRISH, YOZISH) */}
+        {/* TAB 2: UMUMIY TASMA */}
         {screen === "feed" && (
           <div style={{ marginTop: 12 }}>
             <form onSubmit={publishFeedPost} style={cardStyle}>
-              <div style={{ fontWeight: 800, fontSize: 13, marginBottom: 8 }}>📸 Rasm va post joylash (barcha kirganlar ko'radi)</div>
+              <div style={{ fontWeight: 800, fontSize: 13, marginBottom: 8 }}>📸 Rasm va post joylash</div>
               <textarea
                 value={newPostText}
                 onChange={(e) => setNewPostText(e.target.value.slice(0, 240))}
@@ -1134,9 +1033,7 @@ export default function App() {
                     >
                       <AvatarWithFrame avatarId={post.avatarId} frameId={post.frameId} customAvatar={post.customAvatar} size={52} />
                       <div style={{ flex: 1 }}>
-                        <div style={{ fontWeight: 800, fontSize: 14 }}>
-                          {post.authorName} • {post.age} yosh • {post.countryFlag || "🌍"}
-                        </div>
+                        <div style={{ fontWeight: 800, fontSize: 14 }}>{post.authorName} • {post.age} yosh</div>
                         <div style={{ fontSize: 11, color: "#38bdf8" }}>{post.statusTag || post.interests?.slice(0, 2).join(" • ")}</div>
                       </div>
                       <span style={{ fontSize: 11, color: "#93c5fd", fontWeight: 700 }}>Profil →</span>
@@ -1287,9 +1184,7 @@ export default function App() {
                     <div key={f.id} style={{ ...cardStyle, display: "flex", alignItems: "center", gap: 10 }}>
                       <AvatarWithFrame avatarId={f.avatarId} frameId={f.frameId} customAvatar={f.customAvatar} size={52} />
                       <div style={{ flex: 1 }}>
-                        <div style={{ fontWeight: 700, fontSize: 13 }}>
-                          Anonim • {f.age} yosh • {f.countryFlag || "🌍"}
-                        </div>
+                        <div style={{ fontWeight: 700, fontSize: 13 }}>Anonim • {f.age} yosh</div>
                         <div style={{ fontSize: 11, color: "#94a3b8" }}>{f.bio || f.interests?.join(" • ")}</div>
                       </div>
                       <button
@@ -1320,9 +1215,7 @@ export default function App() {
                     >
                       <AvatarWithFrame avatarId={item.avatarId} frameId={item.frameId} customAvatar={item.customAvatar} size={50} />
                       <div style={{ flex: 1 }}>
-                        <div style={{ fontWeight: 700, fontSize: 13 }}>
-                          Anonim • {item.age} yosh • {item.countryFlag || "🌍"}
-                        </div>
+                        <div style={{ fontWeight: 700, fontSize: 13 }}>Anonim • {item.age} yosh</div>
                         <div style={{ fontSize: 11, color: "#38bdf8" }}>{item.statusTag}</div>
                       </div>
                       <button
@@ -1378,71 +1271,49 @@ export default function App() {
 
               {shopTab === "frames" && (
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 12 }}>
-   {FRAMES_CATALOG.map((fr) => {
-  const isEquipped = profile.frameId === fr.id;
-  const isOwned = profile.ownedIds?.includes(fr.id) || fr.priceStars === 0;
-  return (
-    <div
-      key={fr.id}
-      style={{
-        padding: 12,
-        borderRadius: 12,
-        background: "#0e1422",
-        border: isEquipped ? "1px solid #f59e0b" : "1px solid #23304a",
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        textAlign: "center",
-        gap: 6
-      }}
-    >
-      <AvatarWithFrame
-        avatarId={profile.avatarId}
-        frameId={fr.id}
-        customAvatar={profile.customAvatar}
-        size={64}
-      />
-
-      <div style={{ fontWeight: 800, fontSize: 12 }}>{fr.name}</div>
-
-      {/* MANA SHU YERGA QO'SHILADI (1★ dan 6★ gacha yulduzlar) */}
-      <div style={{ fontSize: 12, color: "#fbbf24", letterSpacing: 1 }}>
-        {"★".repeat(fr.starsRank || 1)}
-        <span style={{ color: "#475569" }}>
-          {"★".repeat(Math.max(0, 6 - (fr.starsRank || 1)))}
-        </span>
-      </div>
-
-      <div
-        style={{
-          fontSize: 11,
-          color: fr.priceStars === 0 ? "#4ade80" : "#fbbf24",
-          fontWeight: 700
-        }}
-      >
-        {fr.priceStars === 0 ? "Bepul" : `⭐ ${fr.priceStars} Stars`}
-      </div>
-
-      <button
-        onClick={() => handleSelectOrBuyFrame(fr)}
-        style={{
-          width: "100%",
-          padding: "7px",
-          borderRadius: 8,
-          border: "none",
-          background: isEquipped ? "#16a34a" : isOwned ? "#2563eb" : "#d97706",
-          color: "#fff",
-          fontWeight: 800,
-          fontSize: 11,
-          cursor: "pointer"
-        }}
-      >
-        {isEquipped ? "✓ Taqilgan" : isOwned ? "Taqish" : "Sotib olish"}
-      </button>
-    </div>
-  );
-})}
-
+                  {FRAMES_CATALOG.map((fr) => {
+                    const isEquipped = profile.frameId === fr.id;
+                    const isOwned = profile.ownedIds?.includes(fr.id) || fr.priceStars === 0;
+                    return (
+                      <div
+                        key={fr.id}
+                        style={{
+                          padding: 12,
+                          borderRadius: 12,
+                          background: "#0e1422",
+                          border: isEquipped ? "1px solid #f59e0b" : "1px solid #23304a",
+                          display: "flex",
+                          flexDirection: "column",
+                          alignItems: "center",
+                          textAlign: "center",
+                          gap: 6
+                        }}
+                      >
+                        <AvatarWithFrame avatarId={profile.avatarId} frameId={fr.id} customAvatar={profile.customAvatar} size={64} />
+                        <div style={{ fontWeight: 800, fontSize: 12 }}>{fr.name}</div>
+                        {renderStars(fr.starsRank)}
+                        <div style={{ fontSize: 11, color: fr.priceStars === 0 ? "#4ade80" : "#fbbf24", fontWeight: 700 }}>
+                          {fr.priceStars === 0 ? "Bepul" : `⭐ ${fr.priceStars} Stars`}
+                        </div>
+                        <button
+                          onClick={() => handleSelectOrBuyFrame(fr)}
+                          style={{
+                            width: "100%",
+                            padding: "7px",
+                            borderRadius: 8,
+                            border: "none",
+                            background: isEquipped ? "#16a34a" : isOwned ? "#2563eb" : "#d97706",
+                            color: "#fff",
+                            fontWeight: 800,
+                            fontSize: 11,
+                            cursor: "pointer"
+                          }}
+                        >
+                          {isEquipped ? "✓ Taqilgan" : isOwned ? "Taqish" : "Sotib olish"}
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
 
@@ -1465,7 +1336,8 @@ export default function App() {
                       <div>
                         <div style={{ fontSize: 28 }}>{g.icon}</div>
                         <div style={{ fontWeight: 800, fontSize: 13, marginTop: 4 }}>{g.name}</div>
-                        <div style={{ fontSize: 10, color: "#38bdf8", fontWeight: 700 }}>{g.badge}</div>
+                        {renderStars(g.starsRank)}
+                        <div style={{ fontSize: 10, color: "#38bdf8", fontWeight: 700, marginTop: 2 }}>{g.badge}</div>
                         <div style={{ fontSize: 12, color: "#fbbf24", fontWeight: 700, marginTop: 2 }}>⭐ {g.priceStars} Stars</div>
                       </div>
                       <button
@@ -1506,11 +1378,12 @@ export default function App() {
                           flexDirection: "column",
                           alignItems: "center",
                           textAlign: "center",
-                          gap: 8
+                          gap: 6
                         }}
                       >
                         <div style={{ fontSize: 30 }}>{av.icon}</div>
                         <div style={{ fontWeight: 800, fontSize: 12 }}>{av.name}</div>
+                        {renderStars(av.starsRank)}
                         <div style={{ fontSize: 11, color: av.priceStars === 0 ? "#4ade80" : "#fbbf24", fontWeight: 700 }}>
                           {av.priceStars === 0 ? "Bepul" : `⭐ ${av.priceStars} Stars`}
                         </div>
@@ -1553,7 +1426,6 @@ export default function App() {
                     {selectedUserModal.authorName || "Anonim"} • {selectedUserModal.age} yosh
                   </div>
                   <div style={{ fontSize: 12, color: "#94a3b8" }}>
-                    {selectedUserModal.countryFlag || "🌍"} {selectedUserModal.countryName || ""} •{" "}
                     {selectedUserModal.gender === "female" ? "♀ Qiz" : "♂ Yigit"}
                   </div>
                   {selectedUserModal.statusTag && <div style={{ fontSize: 11, color: "#38bdf8", marginTop: 2 }}>{selectedUserModal.statusTag}</div>}
@@ -1636,7 +1508,8 @@ export default function App() {
                   >
                     <div style={{ fontSize: 22 }}>{g.icon}</div>
                     <div style={{ fontWeight: 700, fontSize: 13 }}>{g.name}</div>
-                    <div style={{ fontSize: 11, color: "#fbbf24" }}>⭐ {g.priceStars} Stars</div>
+                    {renderStars(g.starsRank)}
+                    <div style={{ fontSize: 11, color: "#fbbf24", marginTop: 2 }}>⭐ {g.priceStars} Stars</div>
                   </button>
                 ))}
               </div>

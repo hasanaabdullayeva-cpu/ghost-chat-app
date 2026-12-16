@@ -68,7 +68,6 @@ export function AvatarWithFrame({
         filter: st.glow !== "none" ? `drop-shadow(${st.glow})` : "none"
       }}
     >
-      {/* Ichki avatar (rasm yoki ikonka) */}
       <div
         style={{
           width: innerSize,
@@ -93,7 +92,6 @@ export function AvatarWithFrame({
         )}
       </div>
 
-      {/* Agar PNG ramka biriktirilgan bo'lsa rasmni ko'rsatamiz, aks holda SVG */}
       {hasImageFrame ? (
         <img
           src={frameObj.image}

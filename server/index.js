@@ -33,9 +33,6 @@ let publicFeed = [
     authorName: "Anonim",
     age: 19,
     gender: "male",
-    countryCode: "UZ",
-    countryName: "O'zbekiston",
-    countryFlag: "🇺🇿",
     statusTag: "💬 Suhbatga tayyor",
     bio: "GHOST ROULETTE rasmiy tasmasi! Rasm joylang, like bosing, anonim gap yozing va profillarga kiring.",
     interests: ["⚽ Futbol", "🏀 Basketbol", "🛹 Skeyt"],
@@ -77,15 +74,6 @@ function tryMatchUsers() {
       const sockB = io.sockets.sockets.get(candidate.socketId);
       if (!sockB) continue;
 
-      const modeA = userA.profile.countryMatchMode || "any";
-      const modeB = candidate.profile.countryMatchMode || "any";
-      const countryA = userA.profile.countryCode || "UZ";
-      const countryB = candidate.profile.countryCode || "UZ";
-
-      if ((modeA === "same" || modeB === "same") && countryA !== countryB) {
-        continue;
-      }
-
       const ageA = Number(userA.profile.age) || 18;
       const ageB = Number(candidate.profile.age) || 18;
       const ageDiff = Math.abs(ageA - ageB);
@@ -96,8 +84,7 @@ function tryMatchUsers() {
       }
 
       const shared = getSharedInterests(userA.profile.interests, candidate.profile.interests);
-      const sameCountryBonus = countryA === countryB ? 5 : 0;
-      const score = shared.length * 10 - ageDiff * 2 + sameCountryBonus;
+      const score = shared.length * 10 - ageDiff * 2;
       if (score > bestScore) {
         bestScore = score;
         bestIdx = i;
@@ -149,7 +136,6 @@ io.on("connection", (socket) => {
     };
     userProfiles.set(socket.id, cleanProf);
 
-    // Foydalanuvchining tasmadagi postlaridagi profil ma'lumotlarini ham yangilab turamiz
     let updatedAny = false;
     publicFeed = publicFeed.map((p) => {
       if (p.authorSocketId === socket.id) {
@@ -158,9 +144,6 @@ io.on("connection", (socket) => {
           ...p,
           age: Number(cleanProf.age) || p.age,
           gender: cleanProf.gender || p.gender,
-          countryCode: cleanProf.countryCode || p.countryCode,
-          countryName: cleanProf.countryName || p.countryName,
-          countryFlag: cleanProf.countryFlag || p.countryFlag,
           statusTag: cleanProf.statusTag || p.statusTag,
           bio: cleanProf.bio,
           interests: Array.isArray(cleanProf.interests) ? cleanProf.interests.slice(0, 5) : p.interests,
@@ -250,9 +233,6 @@ io.on("connection", (socket) => {
       authorName: "Anonim",
       age: Number(prof.age) || 18,
       gender: prof.gender || "male",
-      countryCode: prof.countryCode || "UZ",
-      countryName: prof.countryName || "O'zbekiston",
-      countryFlag: prof.countryFlag || "🇺🇿",
       statusTag: prof.statusTag || "💬 Suhbatga tayyor",
       bio: sanitizeText(prof.bio || "", 140),
       interests: Array.isArray(prof.interests) ? prof.interests.slice(0, 5) : [],
@@ -345,6 +325,7 @@ io.on("connection", (socket) => {
       id: gift.id,
       icon: gift.icon || "🎁",
       name: gift.name || "Sovg'a",
+      starsRank: Number(gift.starsRank) || 1,
       priceStars: Number(gift.priceStars) || 0,
       fromSocketId: socket.id,
       sentAt: Date.now()
