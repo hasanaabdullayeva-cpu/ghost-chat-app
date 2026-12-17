@@ -25,6 +25,7 @@ function sanitizeText(text = "", maxLen = 300) {
 let waitingQueue = [];
 const socketRoom = new Map();
 const userProfiles = new Map();
+const leaderboardMap = new Map(); // socketId -> { id, name, country, rating, respect, badge }
 
 let publicFeed = [
   {
@@ -40,6 +41,8 @@ let publicFeed = [
     avatarId: "av_ghost",
     frameId: "fr_s1_gold",
     customAvatar: "",
+    respect: 24,
+    rating: 1250,
     text: "Kechki kayfiyat qalay? Kim qaysi sport yoki o'yinga qiziqadi — pastga anonim gap yozing!",
     image: "",
     likes: [],
@@ -58,6 +61,31 @@ let publicFeed = [
 function getSharedInterests(a = [], b = []) {
   const setB = new Set(b);
   return a.filter((item) => setB.has(item));
+}
+
+function syncLeaderboardEntry(socketId, prof = {}) {
+  const respect = Number(prof.respect) || 0;
+  const rating = Number(prof.rating) || 500;
+  const country = String(prof.country || "UZ").toUpperCase();
+  const badge = respect >= 10 ? "🤝" : prof.avatarId === "av_crown" ? "👑" : "👻";
+
+  leaderboardMap.set(socketId, {
+    id: socketId,
+    name: `Anonim #${String(socketId).slice(-4)}`,
+    country,
+    rating,
+    respect,
+    badge
+  });
+}
+
+function getLeaderboardData(mode = "global", country = "UZ") {
+  const all = Array.from(leaderboardMap.values());
+  const filtered =
+    mode === "local"
+      ? all.filter((u) => (u.country || "UZ").toUpperCase() === String(country || "UZ").toUpperCase())
+      : all;
+  return filtered.sort((a, b) => b.rating - a.rating).slice(0, 50);
 }
 
 function tryMatchUsers() {
@@ -126,6 +154,14 @@ function tryMatchUsers() {
 
 io.on("connection", (socket) => {
   socket.emit("feed:init", publicFeed.filter((p) => (p.reports?.length || 0) < 3));
+  syncLeaderboardEntry(socket.id, { respect: 0, rating: 500, country: "UZ" });
+
+  socket.on("leaderboard:get", ({ mode = "global", country = "UZ" } = {}) => {
+    socket.emit("leaderboard:data", {
+      mode,
+      list: getLeaderboardData(mode, country)
+    });
+  });
 
   socket.on("profile:update", (prof) => {
     if (!prof) return;
@@ -135,6 +171,7 @@ io.on("connection", (socket) => {
       id: socket.id
     };
     userProfiles.set(socket.id, cleanProf);
+    syncLeaderboardEntry(socket.id, cleanProf);
 
     let updatedAny = false;
     publicFeed = publicFeed.map((p) => {
@@ -150,7 +187,9 @@ io.on("connection", (socket) => {
           gifts: Array.isArray(cleanProf.gifts) ? cleanProf.gifts : p.gifts,
           avatarId: cleanProf.avatarId || p.avatarId,
           frameId: cleanProf.frameId || p.frameId,
-          customAvatar: cleanProf.customAvatar ?? p.customAvatar
+          customAvatar: cleanProf.customAvatar ?? p.customAvatar,
+          respect: Number(cleanProf.respect) ?? p.respect,
+          rating: Number(cleanProf.rating) ?? p.rating
         };
       }
       return p;
@@ -176,6 +215,7 @@ io.on("connection", (socket) => {
       id: socket.id
     };
     userProfiles.set(socket.id, cleanProfile);
+    syncLeaderboardEntry(socket.id, cleanProfile);
 
     waitingQueue.push({ socketId: socket.id, profile: cleanProfile, joinedAt: Date.now() });
     socket.emit("waiting");
@@ -199,6 +239,30 @@ io.on("connection", (socket) => {
     if (!clean) return;
     const msgId = `msg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     socket.to(roomId).emit("receive_message", { id: msgId, roomId, text: clean });
+  });
+
+  // RESPECT tugmasi (pulga sotilmaydi, faqat suhbatda beriladi)
+  socket.on("respect:send", ({ roomId }) => {
+    if (!roomId || socketRoom.get(socket.id) !== roomId) return;
+    const room = io.sockets.adapter.rooms.get(roomId);
+    if (!room) return;
+
+    for (const memberId of room) {
+      if (memberId !== socket.id) {
+        const targetProf = userProfiles.get(memberId) || { respect: 0, rating: 500, country: "UZ" };
+        const nextRespect = (Number(targetProf.respect) || 0) + 1;
+        const nextRating = (Number(targetProf.rating) || 500) + 10;
+        const updated = { ...targetProf, respect: nextRespect, rating: nextRating };
+        userProfiles.set(memberId, updated);
+        syncLeaderboardEntry(memberId, updated);
+
+        io.to(memberId).emit("respect:received", {
+          roomId,
+          respect: nextRespect,
+          rating: nextRating
+        });
+      }
+    }
   });
 
   socket.on("typing", ({ roomId, isTyping }) => {
@@ -227,6 +291,10 @@ io.on("connection", (socket) => {
     if (!cleanText && !hasImage) return;
 
     const prof = userProfiles.get(socket.id) || postData?.profile || {};
+    const nextRating = (Number(prof.rating) || 500) + 5;
+    userProfiles.set(socket.id, { ...prof, rating: nextRating });
+    syncLeaderboardEntry(socket.id, { ...prof, rating: nextRating });
+
     const newPost = {
       id: `post_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       authorSocketId: socket.id,
@@ -240,6 +308,8 @@ io.on("connection", (socket) => {
       avatarId: prof.avatarId || "av_ghost",
       frameId: prof.frameId || "fr_s1_gold",
       customAvatar: prof.customAvatar || "",
+      respect: Number(prof.respect) || 0,
+      rating: nextRating,
       text: cleanText,
       image: hasImage ? postData.image : "",
       likes: [],
@@ -334,14 +404,20 @@ io.on("connection", (socket) => {
     if (recipientSock) {
       const targetProf = userProfiles.get(targetId) || {};
       const updatedGifts = [...(targetProf.gifts || []), giftPayload];
-      userProfiles.set(targetId, { ...targetProf, gifts: updatedGifts });
+      const nextRating = (Number(targetProf.rating) || 500) + 15;
+      const updatedProf = { ...targetProf, gifts: updatedGifts, rating: nextRating };
+      userProfiles.set(targetId, updatedProf);
+      syncLeaderboardEntry(targetId, updatedProf);
 
       recipientSock.emit("gift:received", {
         gift: giftPayload,
-        gifts: updatedGifts
+        gifts: updatedGifts,
+        rating: nextRating
       });
 
-      publicFeed = publicFeed.map((p) => (p.authorSocketId === targetId ? { ...p, gifts: updatedGifts } : p));
+      publicFeed = publicFeed.map((p) =>
+        p.authorSocketId === targetId ? { ...p, gifts: updatedGifts, rating: nextRating } : p
+      );
       io.emit("feed:init", publicFeed.filter((p) => (p.reports?.length || 0) < 3));
     }
 
@@ -364,6 +440,7 @@ io.on("connection", (socket) => {
       socketRoom.delete(socket.id);
     }
     userProfiles.delete(socket.id);
+    leaderboardMap.delete(socket.id);
   });
 });
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { io } from "socket.io-client";
 import {
   AVATARS_CATALOG,
@@ -17,6 +17,9 @@ const STORAGE_KEY = "ghost_roulette_uz_v1";
 const FRIENDS_KEY = "ghost_roulette_friends_v1";
 const BLOCKED_KEY = "ghost_roulette_blocked_v1";
 const RECENT_KEY = "ghost_roulette_recent_v1";
+const LANG_KEY = "ghost_roulette_lang_v1";
+
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 const STATUS_OPTIONS = [
   "💬 Suhbatga tayyor",
@@ -30,6 +33,7 @@ const DEFAULT_PROFILE = {
   age: 18,
   nearAgeOnly: true,
   gender: "male",
+  country: "UZ",
   statusTag: "💬 Suhbatga tayyor",
   bio: "",
   interests: ["⚽ Futbol", "🏀 Basketbol", "🛹 Skeyt"],
@@ -38,8 +42,97 @@ const DEFAULT_PROFILE = {
   customAvatar: "",
   ownedIds: ["av_ghost", "fr_none"],
   stars: 250,
-  gifts: []
+  gifts: [],
+  respect: 0,
+  rating: 500,
+  lastFreeBoxAt: 0
 };
+
+const I18N = {
+  uz: {
+    online: "ONLINE",
+    offline: "OFFLINE",
+    tabs: {
+      home: "👤 Profil",
+      feed: "📸 Tasma",
+      rank: "🏆 Reyting",
+      box: "🎁 Yashik",
+      friends: "🤝 Do'stlar",
+      shop: "🛍️ Magazin"
+    },
+    respectBtn: "🤝 RESPECT",
+    respectSent: "✓ RESPECT berildi",
+    respectReceived: "🤝 Sizga RESPECT berildi! (+10 reyting)",
+    respectBadge: "🏅 Hurmatli (10+ RESPECT)",
+    localRank: "🇺🇿 Mahalliy (UZ)",
+    globalRank: "🌍 Global",
+    yourRank: "Sizning reytingingiz",
+    weeklyBoxTitle: "Haftalik Mega Yashik",
+    weeklyBoxDesc: "7 kunda 1 ta bepul • Sabri chidamaganlarga 20 ⭐",
+    openFreeBox: "🎁 Bepul ochish",
+    waitFreeBox: "⏳ Keyingi bepul yashikkacha",
+    buyMegaBox: "⭐ 20 Stars ga ochish"
+  },
+  ru: {
+    online: "ОНЛАЙН",
+    offline: "ОФФЛАЙН",
+    tabs: {
+      home: "👤 Профиль",
+      feed: "📸 Лента",
+      rank: "🏆 Рейтинг",
+      box: "🎁 Ящик",
+      friends: "🤝 Друзья",
+      shop: "🛍️ Магазин"
+    },
+    respectBtn: "🤝 RESPECT",
+    respectSent: "✓ RESPECT отправлен",
+    respectReceived: "🤝 Вам отправили RESPECT! (+10 рейтинг)",
+    respectBadge: "🏅 Уважаемый (10+ RESPECT)",
+    localRank: "🇺🇿 Локальный",
+    globalRank: "🌍 Глобальный",
+    yourRank: "Ваш рейтинг",
+    weeklyBoxTitle: "Недельный Мега Ящик",
+    weeklyBoxDesc: "1 бесплатно раз в 7 дней • Или за 20 ⭐",
+    openFreeBox: "🎁 Открыть бесплатно",
+    waitFreeBox: "⏳ До следующего бесплатного",
+    buyMegaBox: "⭐ Открыть за 20 Stars"
+  },
+  en: {
+    online: "ONLINE",
+    offline: "OFFLINE",
+    tabs: {
+      home: "👤 Profile",
+      feed: "📸 Feed",
+      rank: "🏆 Rank",
+      box: "🎁 Box",
+      friends: "🤝 Friends",
+      shop: "🛍️ Shop"
+    },
+    respectBtn: "🤝 RESPECT",
+    respectSent: "✓ RESPECT sent",
+    respectReceived: "🤝 You received RESPECT! (+10 rating)",
+    respectBadge: "🏅 Respected (10+ RESPECT)",
+    localRank: "🇺🇿 Local",
+    globalRank: "🌍 Global",
+    yourRank: "Your Rating",
+    weeklyBoxTitle: "Weekly Mega Box",
+    weeklyBoxDesc: "1 free every 7 days • Or instant for 20 ⭐",
+    openFreeBox: "🎁 Open Free",
+    waitFreeBox: "⏳ Next free box in",
+    buyMegaBox: "⭐ Open for 20 Stars"
+  }
+};
+
+function detectAutoLang() {
+  try {
+    const saved = localStorage.getItem(LANG_KEY);
+    if (saved && I18N[saved]) return saved;
+  } catch {}
+  const tgCode = (window.Telegram?.WebApp?.initDataUnsafe?.user?.language_code || "").toLowerCase();
+  if (tgCode.startsWith("ru")) return "ru";
+  if (tgCode.startsWith("en")) return "en";
+  return "uz";
+}
 
 function compressImageToDataUrl(file, maxSize = 480) {
   return new Promise((resolve, reject) => {
@@ -94,8 +187,13 @@ const cardStyle = {
 };
 
 export default function App() {
-  const [screen, setScreen] = useState("home"); // 'home' | 'feed' | 'friends' | 'shop'
+  const [lang, setLang] = useState(detectAutoLang);
+  const t = I18N[lang] || I18N.uz;
+
+  const [screen, setScreen] = useState("home"); // 'home' | 'feed' | 'rank' | 'box' | 'friends' | 'shop'
   const [shopTab, setShopTab] = useState("frames"); // 'frames' | 'gifts' | 'avatars'
+  const [rankMode, setRankMode] = useState("local"); // 'local' | 'global'
+  const [leaderboardList, setLeaderboardList] = useState([]);
   const [chatStatus, setChatStatus] = useState("idle"); // 'idle' | 'searching' | 'chatting'
   const [connected, setConnected] = useState(socket.connected);
 
@@ -139,6 +237,7 @@ export default function App() {
   const [commentInputs, setCommentInputs] = useState({});
   const [selectedUserModal, setSelectedUserModal] = useState(null);
   const [giftTargetModal, setGiftTargetModal] = useState(null);
+  const [boxRewardModal, setBoxRewardModal] = useState(null);
   const [customTagInput, setCustomTagInput] = useState("");
 
   const [roomId, setRoomId] = useState(null);
@@ -150,6 +249,7 @@ export default function App() {
   const [notice, setNotice] = useState("");
   const [friendStatus, setFriendStatus] = useState("idle");
   const [incomingFriendReq, setIncomingFriendReq] = useState(null);
+  const [respectSentInRoom, setRespectSentInRoom] = useState(false);
 
   const roomIdRef = useRef(null);
   const partnerRef = useRef(null);
@@ -164,6 +264,12 @@ export default function App() {
   useEffect(() => {
     partnerRef.current = partner;
   }, [partner]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(LANG_KEY, lang);
+    } catch {}
+  }, [lang]);
 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(profile));
@@ -196,6 +302,8 @@ export default function App() {
       avatarId: person.avatarId || "av_ghost",
       frameId: person.frameId || "fr_s1_gold",
       customAvatar: person.customAvatar || "",
+      respect: person.respect || 0,
+      rating: person.rating || 500,
       seenAt: Date.now()
     };
     setRecentSeen((prev) => [entry, ...prev.filter((x) => x.id !== targetId)].slice(0, 8));
@@ -230,6 +338,19 @@ export default function App() {
       setFeedPosts((prev) => prev.filter((p) => p.id !== postId));
     });
 
+    socket.on("leaderboard:data", ({ list }) => {
+      if (Array.isArray(list)) setLeaderboardList(list);
+    });
+
+    socket.on("respect:received", ({ respect, rating }) => {
+      setProfile((prev) => ({
+        ...prev,
+        respect: typeof respect === "number" ? respect : (prev.respect || 0) + 1,
+        rating: typeof rating === "number" ? rating : (prev.rating || 500) + 10
+      }));
+      setNotice(t.respectReceived);
+    });
+
     socket.on("dm:unavailable", () => {
       setNotice("Foydalanuvchi hozir offline, lekin postiga like yoki sharh yozishingiz mumkin.");
     });
@@ -246,6 +367,7 @@ export default function App() {
       setMessages([]);
       setFriendStatus("idle");
       setIncomingFriendReq(null);
+      setRespectSentInRoom(false);
       setSelectedUserModal(null);
       setChatStatus("chatting");
       setNotice("");
@@ -288,10 +410,11 @@ export default function App() {
       }
     });
 
-    socket.on("gift:received", ({ gift, gifts }) => {
+    socket.on("gift:received", ({ gift, gifts, rating }) => {
       setProfile((prev) => ({
         ...prev,
-        gifts: Array.isArray(gifts) ? gifts : [...(prev.gifts || []), gift]
+        gifts: Array.isArray(gifts) ? gifts : [...(prev.gifts || []), gift],
+        rating: typeof rating === "number" ? rating : (prev.rating || 500) + 15
       }));
       setNotice(`🎁 Sizga "${gift.icon} ${gift.name}" sovg'asi yuborildi va profilingizga saqlandi!`);
     });
@@ -330,6 +453,8 @@ export default function App() {
       socket.off("feed:new");
       socket.off("feed:updated");
       socket.off("feed:removed");
+      socket.off("leaderboard:data");
+      socket.off("respect:received");
       socket.off("dm:unavailable");
       socket.off("waiting");
       socket.off("partner_found");
@@ -343,11 +468,90 @@ export default function App() {
       socket.off("gift:sent_ok");
       socket.off("partner_left");
     };
-  }, []);
+  }, [t.respectReceived]);
+
+  useEffect(() => {
+    if (screen === "rank" && socket.connected) {
+      socket.emit("leaderboard:get", { mode: rankMode, country: profile.country || "UZ" });
+    }
+  }, [screen, rankMode, profile.country, profile.rating, profile.respect]);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, partnerTyping]);
+
+  const handleSendRespect = () => {
+    if (!roomId || respectSentInRoom) return;
+    setRespectSentInRoom(true);
+    setProfile((prev) => ({ ...prev, rating: (prev.rating || 500) + 5 }));
+    socket.emit("respect:send", { roomId });
+    setNotice("🤝 Suhbatdoshga RESPECT yuborildi!");
+  };
+
+  // Haftalik Mega Yashik (7 kunda 1 ta bepul yoki 20 Stars bilan)
+  const lastFreeAt = Number(profile.lastFreeBoxAt || 0);
+  const canClaimFreeBox = !lastFreeAt || Date.now() - lastFreeAt >= WEEK_MS;
+  const remainingDays = Math.max(1, Math.ceil((WEEK_MS - (Date.now() - lastFreeAt)) / (24 * 60 * 60 * 1000)));
+
+  const rollMegaBoxReward = () => {
+    const r = Math.random();
+    if (r < 0.55) {
+      const bonusRating = 35;
+      setProfile((prev) => ({
+        ...prev,
+        rating: (prev.rating || 500) + bonusRating
+      }));
+      setBoxRewardModal({
+        rarity: "1★–2★ ODDIY",
+        icon: "❤️🏆",
+        title: `+${bonusRating} Reyting Ochkosi`,
+        desc: "Reytingingizga qo'shildi!"
+      });
+    } else if (r < 0.88) {
+      const prizeGift = GIFTS_CATALOG.find((g) => g.id === "gift_trophy") || GIFTS_CATALOG[0];
+      setProfile((prev) => ({
+        ...prev,
+        rating: (prev.rating || 500) + 50,
+        gifts: [...(prev.gifts || []), { ...prizeGift, fromBox: true, sentAt: Date.now() }]
+      }));
+      setBoxRewardModal({
+        rarity: "4★–5★ NOYOB",
+        icon: prizeGift.icon,
+        title: prizeGift.name,
+        desc: "Sovg'alar ro'yxatingizga qo'shildi + 50 reyting!"
+      });
+    } else {
+      const rareFrame = FRAMES_CATALOG.find((f) => f.id === "fr_frost_crystal") || FRAMES_CATALOG[1];
+      setProfile((prev) => ({
+        ...prev,
+        rating: (prev.rating || 500) + 100,
+        ownedIds: Array.from(new Set([...(prev.ownedIds || []), rareFrame.id])),
+        frameId: rareFrame.id
+      }));
+      setBoxRewardModal({
+        rarity: "5★–6★ EPIK",
+        icon: "❄️👑",
+        title: rareFrame.name,
+        desc: "Noyob ramka ochildi va profilingizga taqildi + 100 reyting!"
+      });
+    }
+  };
+
+  const handleOpenFreeBox = () => {
+    if (!canClaimFreeBox) return;
+    setProfile((prev) => ({ ...prev, lastFreeBoxAt: Date.now() }));
+    rollMegaBoxReward();
+  };
+
+  const handleBuyMegaBox = () => {
+    const cost = 20;
+    if ((profile.stars || 0) < cost) {
+      setNotice(`⭐ Yetarli Stars yo'q (${cost} ⭐ kerak).`);
+      return;
+    }
+    setProfile((prev) => ({ ...prev, stars: (prev.stars || 0) - cost }));
+    rollMegaBoxReward();
+  };
 
   const handleSelectOrBuyFrame = (frame) => {
     const owned = profile.ownedIds?.includes(frame.id) || frame.priceStars === 0;
@@ -364,7 +568,8 @@ export default function App() {
       ...prev,
       stars: (prev.stars || 0) - frame.priceStars,
       ownedIds: Array.from(new Set([...(prev.ownedIds || []), frame.id])),
-      frameId: frame.id
+      frameId: frame.id,
+      rating: (prev.rating || 500) + 20
     }));
     setNotice(`🏆 "${frame.name}" ramkasi sotib olindi va taqildi!`);
   };
@@ -385,7 +590,8 @@ export default function App() {
       stars: (prev.stars || 0) - av.priceStars,
       ownedIds: Array.from(new Set([...(prev.ownedIds || []), av.id])),
       avatarId: av.id,
-      customAvatar: ""
+      customAvatar: "",
+      rating: (prev.rating || 500) + 20
     }));
     setNotice(`🎭 "${av.name}" avatari sotib olindi va o'rnatildi!`);
   };
@@ -398,7 +604,8 @@ export default function App() {
 
     setProfile((prev) => ({
       ...prev,
-      stars: (prev.stars || 0) - gift.priceStars
+      stars: (prev.stars || 0) - gift.priceStars,
+      rating: (prev.rating || 500) + 10
     }));
 
     if (giftTargetModal?.socketId) {
@@ -495,6 +702,28 @@ export default function App() {
 
   const myGroupedGifts = groupGiftsByCount(profile.gifts || []);
 
+  const displayedRanking = useMemo(() => {
+    const base = [...leaderboardList];
+    const meEntry = {
+      id: socket.id || "me",
+      name: "Siz (Anonim)",
+      country: profile.country || "UZ",
+      rating: profile.rating || 500,
+      respect: profile.respect || 0,
+      badge: (profile.respect || 0) >= 10 ? "🏅" : "👻"
+    };
+    const filtered = base.filter((x) => x.id !== socket.id);
+    if (rankMode === "local" && (profile.country || "UZ") !== "UZ") {
+      return filtered.sort((a, b) => b.rating - a.rating);
+    }
+    return [...filtered, meEntry].sort((a, b) => b.rating - a.rating);
+  }, [leaderboardList, rankMode, profile.country, profile.rating, profile.respect]);
+
+  const myRankPosition = useMemo(() => {
+    const idx = displayedRanking.findIndex((x) => x.id === (socket.id || "me"));
+    return idx >= 0 ? idx + 1 : 1;
+  }, [displayedRanking]);
+
   // --- CHAT EKRANI ---
   if (chatStatus === "chatting" && partner) {
     const partnerGifts = groupGiftsByCount(partner.gifts || []);
@@ -505,7 +734,10 @@ export default function App() {
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
               <AvatarWithFrame avatarId={partner.avatarId} frameId={partner.frameId} customAvatar={partner.customAvatar} size={62} />
               <div>
-                <div style={{ fontWeight: 800, fontSize: 15 }}>Anonim • {partner.age} yosh</div>
+                <div style={{ fontWeight: 800, fontSize: 15 }}>
+                  Anonim • {partner.age} yosh{" "}
+                  {(partner.respect || 0) >= 10 && <span style={{ fontSize: 11, color: "#fbbf24" }}>🏅</span>}
+                </div>
                 {partner.statusTag && <div style={{ fontSize: 11, color: "#38bdf8", marginTop: 1 }}>{partner.statusTag}</div>}
                 {partner.bio && <div style={{ fontSize: 12, color: "#cbd5e1", marginTop: 2 }}>{partner.bio}</div>}
                 {partnerGifts.length > 0 && (
@@ -521,6 +753,22 @@ export default function App() {
             </div>
 
             <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+              <button
+                onClick={handleSendRespect}
+                disabled={respectSentInRoom}
+                style={{
+                  background: respectSentInRoom ? "#1e293b" : "linear-gradient(90deg, #f59e0b, #ea580c)",
+                  color: respectSentInRoom ? "#fbbf24" : "#0b0f17",
+                  border: respectSentInRoom ? "1px solid #f59e0b" : "none",
+                  padding: "6px 9px",
+                  borderRadius: 8,
+                  fontSize: 11,
+                  fontWeight: 800,
+                  cursor: respectSentInRoom ? "default" : "pointer"
+                }}
+              >
+                {respectSentInRoom ? t.respectSent : t.respectBtn}
+              </button>
               <button
                 onClick={() => setGiftTargetModal({ socketId: partner.id, roomId, label: `Anonim (${partner.age} yosh)` })}
                 style={{ background: "#d97706", color: "#fff", border: "none", padding: "6px 9px", borderRadius: 8, fontSize: 11, fontWeight: 700, cursor: "pointer" }}
@@ -706,37 +954,56 @@ export default function App() {
   const visibleFeed = feedPosts.filter((p) => !blockedIds.includes(p.authorSocketId));
 
   return (
-    <div style={{ minHeight: "100vh", background: "#0b0f17", color: "#f1f5f9", padding: 14, fontFamily: "sans-serif", paddingBottom: 80 }}>
+    <div style={{ minHeight: "100vh", background: "#0b0f17", color: "#f1f5f9", padding: 14, fontFamily: "sans-serif", paddingBottom: 85 }}>
       <div style={{ maxWidth: 460, margin: "0 auto" }}>
         {/* HEADER */}
         <div style={{ ...cardStyle, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
           <GhostLogo size={34} />
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <select
+              value={lang}
+              onChange={(e) => setLang(e.target.value)}
+              style={{
+                background: "#0e1422",
+                color: "#38bdf8",
+                border: "1px solid #23304a",
+                borderRadius: 7,
+                padding: "3px 6px",
+                fontSize: 11,
+                fontWeight: 800
+              }}
+            >
+              <option value="uz">UZ</option>
+              <option value="ru">RU</option>
+              <option value="en">EN</option>
+            </select>
             <span style={{ fontSize: 12, color: "#fbbf24", fontWeight: 800, background: "#291d06", padding: "4px 8px", borderRadius: 8 }}>
               ⭐ {profile.stars || 0}
             </span>
             <span style={{ fontSize: 11, color: connected ? "#4ade80" : "#f87171", fontWeight: 700 }}>
-              ● {connected ? "ONLINE" : "OFFLINE"}
+              ● {connected ? t.online : t.offline}
             </span>
           </div>
         </div>
 
         {/* NAVIGATION TABS */}
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr 1fr", gap: 5, marginTop: 10 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 5, marginTop: 10 }}>
           {[
-            { id: "home", label: "👤 Profil" },
-            { id: "feed", label: `📸 Tasma (${visibleFeed.length})` },
-            { id: "friends", label: `🤝 Do'stlar (${friends.length})` },
-            { id: "shop", label: "🛍️ Magazin" }
+            { id: "home", label: t.tabs.home },
+            { id: "feed", label: `${t.tabs.feed} (${visibleFeed.length})` },
+            { id: "rank", label: t.tabs.rank },
+            { id: "box", label: t.tabs.box },
+            { id: "friends", label: `${t.tabs.friends} (${friends.length})` },
+            { id: "shop", label: t.tabs.shop }
           ].map((tab) => (
             <button
               key={tab.id}
               onClick={() => setScreen(tab.id)}
               style={{
-                padding: "9px 4px",
+                padding: "8px 4px",
                 borderRadius: 10,
-                border: screen === tab.id ? "1px solid #3b82f6" : "1px solid #23304a",
-                background: screen === tab.id ? "#1d4ed8" : "#131a2a",
+                border: screen === tab.id ? "1px solid #38bdf8" : "1px solid #23304a",
+                background: screen === tab.id ? "linear-gradient(90deg, #1d4ed8, #0284c7)" : "#131a2a",
                 color: "#fff",
                 fontWeight: 700,
                 fontSize: 11,
@@ -773,6 +1040,15 @@ export default function App() {
                 <div style={{ flex: 1 }}>
                   <div style={{ fontWeight: 800, fontSize: 15 }}>Anonim • {profile.age} yosh</div>
                   <div style={{ fontSize: 11, color: "#38bdf8", marginTop: 2 }}>{profile.statusTag}</div>
+                  <div style={{ display: "flex", gap: 8, marginTop: 4, fontSize: 11, color: "#fbbf24", fontWeight: 700 }}>
+                    <span>🏆 {profile.rating || 500}</span>
+                    <span>🤝 {profile.respect || 0} RESPECT</span>
+                  </div>
+                  {(profile.respect || 0) >= 10 && (
+                    <div style={{ marginTop: 4, fontSize: 10, color: "#fde047", fontWeight: 800 }}>
+                      {t.respectBadge}
+                    </div>
+                  )}
                   <textarea
                     value={profile.bio}
                     onChange={(e) => setProfile((p) => ({ ...p, bio: e.target.value.slice(0, 140) }))}
@@ -801,7 +1077,7 @@ export default function App() {
                 </div>
                 {myGroupedGifts.length === 0 ? (
                   <div style={{ fontSize: 11, color: "#64748b" }}>
-                    Hali sovg'a yo'q. Magazindan sovg'a oling yoki boshqalardan sovg'a qabul qiling!
+                    Hali sovg'a yo'q. Magazin yoki Mega Yashikdan sovg'a oling!
                   </div>
                 ) : (
                   <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
@@ -1033,7 +1309,10 @@ export default function App() {
                     >
                       <AvatarWithFrame avatarId={post.avatarId} frameId={post.frameId} customAvatar={post.customAvatar} size={52} />
                       <div style={{ flex: 1 }}>
-                        <div style={{ fontWeight: 800, fontSize: 14 }}>{post.authorName} • {post.age} yosh</div>
+                        <div style={{ fontWeight: 800, fontSize: 14 }}>
+                          {post.authorName} • {post.age} yosh{" "}
+                          {(post.respect || 0) >= 10 && <span style={{ fontSize: 11, color: "#fbbf24" }}>🏅</span>}
+                        </div>
                         <div style={{ fontSize: 11, color: "#38bdf8" }}>{post.statusTag || post.interests?.slice(0, 2).join(" • ")}</div>
                       </div>
                       <span style={{ fontSize: 11, color: "#93c5fd", fontWeight: 700 }}>Profil →</span>
@@ -1169,7 +1448,161 @@ export default function App() {
           </div>
         )}
 
-        {/* TAB 3: DO'STLAR + OXIRGI KO'RILGANLAR */}
+        {/* TAB 3: REYTING (MAHALLIY / GLOBAL) */}
+        {screen === "rank" && (
+          <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 10 }}>
+            <div style={{ ...cardStyle, border: "1px solid #38bdf8", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <div>
+                <div style={{ fontSize: 11, color: "#94a3b8" }}>{t.yourRank}</div>
+                <div style={{ fontSize: 18, fontWeight: 900, color: "#fbbf24" }}>
+                  #{myRankPosition} • 🏆 {profile.rating || 500}
+                </div>
+              </div>
+              <div style={{ textAlign: "right", fontSize: 12, color: "#38bdf8", fontWeight: 700 }}>
+                🤝 {profile.respect || 0} RESPECT
+              </div>
+            </div>
+
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+              <button
+                onClick={() => setRankMode("local")}
+                style={{
+                  padding: "9px",
+                  borderRadius: 10,
+                  border: rankMode === "local" ? "1px solid #38bdf8" : "1px solid #23304a",
+                  background: rankMode === "local" ? "#0c4a6e" : "#131a2a",
+                  color: "#fff",
+                  fontWeight: 800,
+                  fontSize: 12,
+                  cursor: "pointer"
+                }}
+              >
+                {t.localRank}
+              </button>
+              <button
+                onClick={() => setRankMode("global")}
+                style={{
+                  padding: "9px",
+                  borderRadius: 10,
+                  border: rankMode === "global" ? "1px solid #a855f7" : "1px solid #23304a",
+                  background: rankMode === "global" ? "#4c1d95" : "#131a2a",
+                  color: "#fff",
+                  fontWeight: 800,
+                  fontSize: 12,
+                  cursor: "pointer"
+                }}
+              >
+                {t.globalRank}
+              </button>
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              {displayedRanking.map((item, idx) => {
+                const isMe = item.id === (socket.id || "me");
+                return (
+                  <div
+                    key={item.id}
+                    style={{
+                      ...cardStyle,
+                      padding: 11,
+                      border: isMe ? "1px solid #fbbf24" : "1px solid #23304a",
+                      background: isMe ? "#172036" : "#131a2a",
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center"
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                      <span
+                        style={{
+                          width: 28,
+                          height: 28,
+                          borderRadius: 8,
+                          background: idx < 3 ? "#f59e0b" : "#1e293b",
+                          color: idx < 3 ? "#0b0f17" : "#f8fafc",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          fontWeight: 900,
+                          fontSize: 12
+                        }}
+                      >
+                        #{idx + 1}
+                      </span>
+                      <div>
+                        <div style={{ fontWeight: 800, fontSize: 13 }}>
+                          {item.name} {item.badge}
+                        </div>
+                        <div style={{ fontSize: 11, color: "#94a3b8" }}>
+                          {item.country || "UZ"} • 🤝 {item.respect || 0}
+                        </div>
+                      </div>
+                    </div>
+                    <div style={{ fontWeight: 900, fontSize: 13, color: "#38bdf8" }}>🏆 {item.rating || 500}</div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* TAB 4: HAFTALIK MEGA YASHIK */}
+        {screen === "box" && (
+          <div style={{ marginTop: 12 }}>
+            <div
+              style={{
+                ...cardStyle,
+                border: "1px solid #f59e0b",
+                background: "linear-gradient(160deg, #1b152b 0%, #131a2a 60%, #241809 100%)",
+                textAlign: "center",
+                padding: 20
+              }}
+            >
+              <div style={{ fontSize: 56, marginBottom: 8 }}>🎁</div>
+              <div style={{ fontWeight: 900, fontSize: 18, color: "#fbbf24" }}>{t.weeklyBoxTitle}</div>
+              <div style={{ fontSize: 12, color: "#cbd5e1", marginTop: 4 }}>{t.weeklyBoxDesc}</div>
+
+              <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 16 }}>
+                <button
+                  onClick={handleOpenFreeBox}
+                  disabled={!canClaimFreeBox}
+                  style={{
+                    width: "100%",
+                    padding: 13,
+                    borderRadius: 11,
+                    border: "none",
+                    background: canClaimFreeBox ? "linear-gradient(90deg, #10b981, #06b6d4)" : "#1e293b",
+                    color: canClaimFreeBox ? "#06131a" : "#94a3b8",
+                    fontWeight: 900,
+                    fontSize: 13,
+                    cursor: canClaimFreeBox ? "pointer" : "default"
+                  }}
+                >
+                  {canClaimFreeBox ? t.openFreeBox : `${t.waitFreeBox}: ${remainingDays} kun`}
+                </button>
+
+                <button
+                  onClick={handleBuyMegaBox}
+                  style={{
+                    width: "100%",
+                    padding: 13,
+                    borderRadius: 11,
+                    border: "none",
+                    background: "linear-gradient(90deg, #f59e0b, #ea580c)",
+                    color: "#fff",
+                    fontWeight: 900,
+                    fontSize: 13,
+                    cursor: "pointer"
+                  }}
+                >
+                  {t.buyMegaBox}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 5: DO'STLAR + OXIRGI KO'RILGANLAR */}
         {screen === "friends" && (
           <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 12 }}>
             <div>
@@ -1235,7 +1668,7 @@ export default function App() {
           </div>
         )}
 
-        {/* TAB 4: MAGAZIN */}
+        {/* TAB 6: MAGAZIN */}
         {screen === "shop" && (
           <div style={{ marginTop: 12 }}>
             <div style={{ ...cardStyle, border: "1px solid #f59e0b" }}>
@@ -1408,6 +1841,27 @@ export default function App() {
                   })}
                 </div>
               )}
+            </div>
+          </div>
+        )}
+
+        {/* MEGA YASHIK SOVG'A MODALI */}
+        {boxRewardModal && (
+          <div
+            onClick={() => setBoxRewardModal(null)}
+            style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.8)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16, zIndex: 70 }}
+          >
+            <div onClick={(e) => e.stopPropagation()} style={{ ...cardStyle, width: "100%", maxWidth: 340, border: "1px solid #fbbf24", textAlign: "center" }}>
+              <div style={{ fontSize: 11, fontWeight: 800, color: "#fbbf24" }}>{boxRewardModal.rarity}</div>
+              <div style={{ fontSize: 52, margin: "10px 0" }}>{boxRewardModal.icon}</div>
+              <div style={{ fontWeight: 900, fontSize: 17 }}>{boxRewardModal.title}</div>
+              <div style={{ fontSize: 12, color: "#cbd5e1", marginTop: 6 }}>{boxRewardModal.desc}</div>
+              <button
+                onClick={() => setBoxRewardModal(null)}
+                style={{ width: "100%", marginTop: 14, padding: 10, borderRadius: 9, border: "none", background: "#fbbf24", color: "#0b0f17", fontWeight: 900, cursor: "pointer" }}
+              >
+                Zo'r!
+              </button>
             </div>
           </div>
         )}
