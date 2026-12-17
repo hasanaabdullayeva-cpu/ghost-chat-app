@@ -35,15 +35,13 @@ let publicFeed = [
     authorName: "Anonim",
     age: 19,
     gender: "male",
-    country: "UZ",
-    bio: "GHOST ROULETTE — 24 soatlik tasma, RESPECT, Reyting va Mega Yashik.",
+    bio: "GHOST ROULETTE — 24 soatlik tasma, RESPECT reyting va Mega Yashik.",
     interests: ["⚽ Futbol", "🛹 Skeyt"],
     gifts: [],
     avatarId: "av_ghost",
     frameId: "fr_none",
     customAvatar: "",
     respect: 15,
-    rating: 1100,
     text: "24 soatlik postlar ishga tushdi! Kayfiyatingizni yozing, yoqsa post muddatini Stars bilan uzaytiring.",
     image: "",
     likes: [],
@@ -71,26 +69,24 @@ function getSharedInterests(a = [], b = []) {
 }
 
 function syncLeaderboard(socketId, prof = {}) {
-  const respect = Number(prof.respect) || 0;
-  const rating = Number(prof.rating) || 500;
-  const country = String(prof.country || "UZ").toUpperCase();
   leaderboardMap.set(socketId, {
     id: socketId,
     name: `Anonim #${String(socketId).slice(-4)}`,
-    country,
-    rating,
-    respect,
-    badge: respect >= 10 ? "🏅" : "👻"
+    respect: Number(prof.respect) || 0,
+    avatarId: prof.avatarId || "av_ghost",
+    frameId: prof.frameId || "fr_none",
+    customAvatar: prof.customAvatar || ""
   });
 }
 
-function getLeaderboard(mode = "global", country = "UZ") {
-  const all = Array.from(leaderboardMap.values());
-  const list =
-    mode === "local"
-      ? all.filter((u) => (u.country || "UZ").toUpperCase() === String(country || "UZ").toUpperCase())
-      : all;
-  return list.sort((a, b) => b.rating - a.rating).slice(0, 50);
+function getLeaderboard() {
+  return Array.from(leaderboardMap.values())
+    .sort((a, b) => (b.respect || 0) - (a.respect || 0))
+    .slice(0, 50);
+}
+
+function broadcastLeaderboard() {
+  io.emit("leaderboard:data", { list: getLeaderboard() });
 }
 
 function clearSocketRoom(socket) {
@@ -166,10 +162,11 @@ function tryMatchUsers() {
 io.on("connection", (socket) => {
   purgeExpiredFeed();
   socket.emit("feed:init", publicFeed);
-  syncLeaderboard(socket.id, { respect: 0, rating: 500, country: "UZ" });
+  syncLeaderboard(socket.id, { respect: 0, avatarId: "av_ghost", frameId: "fr_none", customAvatar: "" });
+  broadcastLeaderboard();
 
-  socket.on("leaderboard:get", ({ mode = "global", country = "UZ" } = {}) => {
-    socket.emit("leaderboard:data", { mode, list: getLeaderboard(mode, country) });
+  socket.on("leaderboard:get", () => {
+    socket.emit("leaderboard:data", { list: getLeaderboard() });
   });
 
   socket.on("profile:update", (prof) => {
@@ -177,6 +174,7 @@ io.on("connection", (socket) => {
     const cleanProf = { ...prof, bio: sanitizeText(prof.bio || "", 140), id: socket.id };
     userProfiles.set(socket.id, cleanProf);
     syncLeaderboard(socket.id, cleanProf);
+    broadcastLeaderboard();
   });
 
   socket.on("find_partner", (profile) => {
@@ -186,6 +184,7 @@ io.on("connection", (socket) => {
     const cleanProfile = { ...profile, bio: sanitizeText(profile?.bio || "", 140), id: socket.id };
     userProfiles.set(socket.id, cleanProfile);
     syncLeaderboard(socket.id, cleanProfile);
+    broadcastLeaderboard();
 
     waitingQueue.push({ socketId: socket.id, profile: cleanProfile, joinedAt: Date.now() });
     socket.emit("waiting");
@@ -225,15 +224,12 @@ io.on("connection", (socket) => {
     if (!room) return;
     for (const memberId of room) {
       if (memberId !== socket.id) {
-        const cur = userProfiles.get(memberId) || { respect: 0, rating: 500, country: "UZ" };
-        const next = {
-          ...cur,
-          respect: (Number(cur.respect) || 0) + 1,
-          rating: (Number(cur.rating) || 500) + 10
-        };
+        const cur = userProfiles.get(memberId) || { respect: 0 };
+        const next = { ...cur, respect: (Number(cur.respect) || 0) + 1 };
         userProfiles.set(memberId, next);
         syncLeaderboard(memberId, next);
-        io.to(memberId).emit("respect:received", { respect: next.respect, rating: next.rating });
+        broadcastLeaderboard();
+        io.to(memberId).emit("respect:received", { respect: next.respect });
       }
     }
   });
@@ -252,7 +248,6 @@ io.on("connection", (socket) => {
       authorName: "Anonim",
       age: Number(prof.age) || 18,
       gender: prof.gender || "male",
-      country: prof.country || "UZ",
       bio: sanitizeText(prof.bio || "", 140),
       interests: Array.isArray(prof.interests) ? prof.interests.slice(0, 5) : [],
       gifts: Array.isArray(prof.gifts) ? prof.gifts : [],
@@ -260,7 +255,6 @@ io.on("connection", (socket) => {
       frameId: prof.frameId || "fr_none",
       customAvatar: prof.customAvatar || "",
       respect: Number(prof.respect) || 0,
-      rating: Number(prof.rating) || 500,
       text: cleanText,
       image: hasImage ? postData.image : "",
       likes: [],
@@ -330,11 +324,8 @@ io.on("connection", (socket) => {
     if (recipientSock) {
       const targetProf = userProfiles.get(targetSocketId) || {};
       const updatedGifts = [...(targetProf.gifts || []), giftPayload];
-      const nextRating = (Number(targetProf.rating) || 500) + 15;
-      const updated = { ...targetProf, gifts: updatedGifts, rating: nextRating };
-      userProfiles.set(targetSocketId, updated);
-      syncLeaderboard(targetSocketId, updated);
-      recipientSock.emit("gift:received", { gift: giftPayload, gifts: updatedGifts, rating: nextRating });
+      userProfiles.set(targetSocketId, { ...targetProf, gifts: updatedGifts });
+      recipientSock.emit("gift:received", { gift: giftPayload, gifts: updatedGifts });
     }
 
     if (roomId && socketRoom.get(socket.id) === roomId) {
@@ -348,6 +339,7 @@ io.on("connection", (socket) => {
     clearSocketRoom(socket);
     userProfiles.delete(socket.id);
     leaderboardMap.delete(socket.id);
+    broadcastLeaderboard();
   });
 });
 

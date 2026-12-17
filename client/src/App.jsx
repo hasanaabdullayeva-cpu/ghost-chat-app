@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { io } from "socket.io-client";
 import {
   AVATARS_CATALOG,
@@ -24,7 +24,6 @@ const DEFAULT_PROFILE = {
   age: 18,
   nearAgeOnly: true,
   gender: "male",
-  country: "UZ",
   bio: "",
   interests: ["⚽ Futbol", "🛹 Skeyt"],
   avatarId: "av_ghost",
@@ -34,7 +33,6 @@ const DEFAULT_PROFILE = {
   stars: 200,
   gifts: [],
   respect: 0,
-  rating: 500,
   lastFreeBoxAt: 0
 };
 
@@ -49,8 +47,6 @@ const I18N = {
     extendThreeDays: "+3 kun • 25 ⭐",
     expiredLabel: "Tugagan",
     leftTime: "qoldi",
-    localRank: "🇺🇿 Mahalliy",
-    globalRank: "🌍 Global",
     weeklyBox: "🎁 Haftalik Mega Yashik",
     openFree: "Bepul ochish (7 kunda 1)",
     buyBox: "20 ⭐ ga ochish"
@@ -65,8 +61,6 @@ const I18N = {
     extendThreeDays: "+3д • 25 ⭐",
     expiredLabel: "Истек",
     leftTime: "осталось",
-    localRank: "🇺🇿 Локальный",
-    globalRank: "🌍 Глобальный",
     weeklyBox: "🎁 Недельный Мега Ящик",
     openFree: "Открыть бесплатно (1 в 7д)",
     buyBox: "Открыть за 20 ⭐"
@@ -81,8 +75,6 @@ const I18N = {
     extendThreeDays: "+3d • 25 ⭐",
     expiredLabel: "Expired",
     leftTime: "left",
-    localRank: "🇺🇿 Local",
-    globalRank: "🌍 Global",
     weeklyBox: "🎁 Weekly Mega Box",
     openFree: "Open Free (1 / 7d)",
     buyBox: "Open for 20 ⭐"
@@ -166,7 +158,6 @@ export default function App() {
 
   const [tab, setTab] = useState("chat"); // 'chat' | 'feed' | 'rank' | 'shop'
   const [shopTab, setShopTab] = useState("box"); // 'box' | 'frames' | 'gifts' | 'avatars'
-  const [rankMode, setRankMode] = useState("local"); // 'local' | 'global'
   const [leaderboard, setLeaderboard] = useState([]);
   const [chatStatus, setChatStatus] = useState("idle"); // 'idle' | 'searching' | 'chatting'
   const [connected, setConnected] = useState(socket.connected);
@@ -238,6 +229,7 @@ export default function App() {
     socket.on("connect", () => {
       setConnected(true);
       socket.emit("profile:update", { ...profile, blockedIds });
+      socket.emit("leaderboard:get");
     });
     socket.on("disconnect", () => setConnected(false));
 
@@ -267,13 +259,12 @@ export default function App() {
       if (Array.isArray(list)) setLeaderboard(list);
     });
 
-    socket.on("respect:received", ({ respect, rating }) => {
+    socket.on("respect:received", ({ respect }) => {
       setProfile((prev) => ({
         ...prev,
-        respect: typeof respect === "number" ? respect : (prev.respect || 0) + 1,
-        rating: typeof rating === "number" ? rating : (prev.rating || 500) + 10
+        respect: typeof respect === "number" ? respect : (prev.respect || 0) + 1
       }));
-      setNotice("🤝 Sizga RESPECT berildi! (+10 reyting)");
+      setNotice("🤝 Sizga +1 RESPECT berildi!");
     });
 
     socket.on("waiting", () => {
@@ -310,11 +301,10 @@ export default function App() {
       );
     });
 
-    socket.on("gift:received", ({ gift, gifts, rating }) => {
+    socket.on("gift:received", ({ gift, gifts }) => {
       setProfile((prev) => ({
         ...prev,
-        gifts: Array.isArray(gifts) ? gifts : [...(prev.gifts || []), gift],
-        rating: typeof rating === "number" ? rating : (prev.rating || 500) + 15
+        gifts: Array.isArray(gifts) ? gifts : [...(prev.gifts || []), gift]
       }));
       setNotice(`🎁 Sizga "${gift.icon} ${gift.name}" sovg'asi keldi!`);
     });
@@ -362,9 +352,9 @@ export default function App() {
 
   useEffect(() => {
     if (tab === "rank" && socket.connected) {
-      socket.emit("leaderboard:get", { mode: rankMode, country: profile.country || "UZ" });
+      socket.emit("leaderboard:get");
     }
-  }, [tab, rankMode, profile.country, profile.rating, profile.respect]);
+  }, [tab, profile.respect, profile.avatarId, profile.frameId, profile.customAvatar]);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -391,7 +381,6 @@ export default function App() {
   const sendRespect = () => {
     if (!roomId || respectSent) return;
     setRespectSent(true);
-    setProfile((prev) => ({ ...prev, rating: (prev.rating || 500) + 5 }));
     socket.emit("respect:send", { roomId });
   };
 
@@ -443,22 +432,14 @@ export default function App() {
     }
 
     const r = Math.random();
-    if (r < 0.55) {
-      setProfile((prev) => ({ ...prev, rating: (prev.rating || 500) + 30 }));
-      setBoxReward({ icon: "🏆", title: "+30 Reyting", rarity: "1★–2★" });
-    } else if (r < 0.88) {
+    if (r < 0.6) {
       const g = GIFTS_CATALOG.find((x) => x.id === "gift_trophy") || GIFTS_CATALOG[0];
-      setProfile((prev) => ({
-        ...prev,
-        rating: (prev.rating || 500) + 45,
-        gifts: [...(prev.gifts || []), g]
-      }));
+      setProfile((prev) => ({ ...prev, gifts: [...(prev.gifts || []), g] }));
       setBoxReward({ icon: g.icon, title: g.name, rarity: "4★–5★" });
     } else {
       const fr = FRAMES_CATALOG.find((x) => x.id === "fr_frost_crystal") || FRAMES_CATALOG[1];
       setProfile((prev) => ({
         ...prev,
-        rating: (prev.rating || 500) + 90,
         ownedIds: Array.from(new Set([...(prev.ownedIds || []), fr.id])),
         frameId: fr.id
       }));
@@ -480,8 +461,7 @@ export default function App() {
       ...prev,
       stars: (prev.stars || 0) - fr.priceStars,
       ownedIds: Array.from(new Set([...(prev.ownedIds || []), fr.id])),
-      frameId: fr.id,
-      rating: (prev.rating || 500) + 15
+      frameId: fr.id
     }));
   };
 
@@ -500,8 +480,7 @@ export default function App() {
       stars: (prev.stars || 0) - av.priceStars,
       ownedIds: Array.from(new Set([...(prev.ownedIds || []), av.id])),
       avatarId: av.id,
-      customAvatar: "",
-      rating: (prev.rating || 500) + 15
+      customAvatar: ""
     }));
   };
 
@@ -513,8 +492,7 @@ export default function App() {
     setProfile((prev) => ({
       ...prev,
       stars: (prev.stars || 0) - g.priceStars,
-      gifts: [...(prev.gifts || []), g],
-      rating: (prev.rating || 500) + 10
+      gifts: [...(prev.gifts || []), g]
     }));
     if (chatStatus === "chatting" && partner?.id) {
       socket.emit("gift:send", { targetSocketId: partner.id, roomId, gift: g });
@@ -648,18 +626,21 @@ export default function App() {
   }
 
   const visibleFeed = feedPosts.filter((p) => !blockedIds.includes(p.authorSocketId));
-  const rankingList = [...leaderboard.filter((x) => x.id !== socket.id), {
+  const groupedGifts = groupGifts(profile.gifts || []);
+
+  const meRankObj = {
     id: socket.id || "me",
     name: "Siz (Anonim)",
-    country: profile.country || "UZ",
-    rating: profile.rating || 500,
     respect: profile.respect || 0,
-    badge: (profile.respect || 0) >= 10 ? "🏅" : "👻"
-  }]
-    .filter((u) => rankMode === "global" || (u.country || "UZ") === (profile.country || "UZ"))
-    .sort((a, b) => b.rating - a.rating);
+    avatarId: profile.avatarId,
+    frameId: profile.frameId,
+    customAvatar: profile.customAvatar
+  };
 
-  const groupedGifts = groupGifts(profile.gifts || []);
+  const rankingList = [...leaderboard.filter((x) => x.id !== socket.id), meRankObj].sort(
+    (a, b) => (b.respect || 0) - (a.respect || 0)
+  );
+  const myRankPos = rankingList.findIndex((x) => x.id === meRankObj.id) + 1;
 
   return (
     <div style={{ minHeight: "100vh", background: "#0b0f17", color: "#f1f5f9", padding: 14, fontFamily: "sans-serif" }}>
@@ -743,8 +724,8 @@ export default function App() {
                   <div style={{ fontWeight: 800, fontSize: 15 }}>
                     Anonim • {profile.age} yosh {(profile.respect || 0) >= 10 ? "🏅" : ""}
                   </div>
-                  <div style={{ fontSize: 11, color: "#fbbf24", fontWeight: 700, marginTop: 2 }}>
-                    🏆 {profile.rating || 500} • 🤝 {profile.respect || 0} RESPECT
+                  <div style={{ fontSize: 12, color: "#fbbf24", fontWeight: 800, marginTop: 2 }}>
+                    🤝 {profile.respect || 0} RESPECT
                   </div>
                   <input
                     value={profile.bio}
@@ -971,37 +952,50 @@ export default function App() {
           </div>
         )}
 
-        {/* 3. REYTING (MAHALLIY / GLOBAL) */}
+        {/* 3. UMUMIY REYTING (FAQAT RESPECT + RAMKA RASMI) */}
         {tab === "rank" && (
-          <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 8 }}>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-              <button
-                onClick={() => setRankMode("local")}
-                style={{ padding: 9, borderRadius: 9, border: "1px solid #334155", background: rankMode === "local" ? "#0284c7" : "#131a2a", color: "#fff", fontWeight: 700, fontSize: 12 }}
-              >
-                {t.localRank}
-              </button>
-              <button
-                onClick={() => setRankMode("global")}
-                style={{ padding: 9, borderRadius: 9, border: "1px solid #334155", background: rankMode === "global" ? "#7e22ce" : "#131a2a", color: "#fff", fontWeight: 700, fontSize: 12 }}
-              >
-                {t.globalRank}
-              </button>
+          <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 10 }}>
+            <div style={{ ...cardStyle, border: "1px solid #f59e0b", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <AvatarWithFrame avatarId={meRankObj.avatarId} frameId={meRankObj.frameId} customAvatar={meRankObj.customAvatar} size={52} />
+                <div>
+                  <div style={{ fontSize: 11, color: "#94a3b8" }}>Sizning o'rningiz</div>
+                  <div style={{ fontSize: 18, fontWeight: 900, color: "#fbbf24" }}>#{myRankPos || 1}</div>
+                </div>
+              </div>
+              <div style={{ fontSize: 14, fontWeight: 900, color: "#38bdf8" }}>🤝 {meRankObj.respect} RESPECT</div>
             </div>
 
-            {rankingList.map((u, i) => (
-              <div key={u.id} style={{ ...cardStyle, padding: 11, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <div>
-                  <div style={{ fontWeight: 800, fontSize: 13 }}>
-                    #{i + 1} {u.name} {u.badge}
+            {rankingList.map((u, i) => {
+              const isMe = u.id === meRankObj.id;
+              return (
+                <div
+                  key={u.id}
+                  style={{
+                    ...cardStyle,
+                    padding: 11,
+                    border: isMe ? "1px solid #fbbf24" : "1px solid #23304a",
+                    background: isMe ? "#172036" : "#131a2a",
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: 10
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                    <span style={{ fontWeight: 900, fontSize: 13, color: "#94a3b8", minWidth: 24 }}>#{i + 1}</span>
+                    <AvatarWithFrame avatarId={u.avatarId || "av_ghost"} frameId={u.frameId || "fr_none"} customAvatar={u.customAvatar || ""} size={46} />
+                    <div>
+                      <div style={{ fontWeight: 800, fontSize: 13 }}>
+                        {u.name} {(u.respect || 0) >= 10 ? "🏅" : ""}
+                      </div>
+                      <div style={{ fontSize: 11, color: "#94a3b8" }}>Reyting: {u.respect || 0} RESPECT</div>
+                    </div>
                   </div>
-                  <div style={{ fontSize: 11, color: "#94a3b8" }}>
-                    {u.country} • 🤝 {u.respect} RESPECT
-                  </div>
+                  <div style={{ fontWeight: 900, color: "#fbbf24", fontSize: 13 }}>🤝 {u.respect || 0}</div>
                 </div>
-                <div style={{ fontWeight: 900, color: "#fbbf24" }}>🏆 {u.rating}</div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
 
